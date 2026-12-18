@@ -161,8 +161,8 @@ async function getEdgeTtsClient(voiceName: string): Promise<MsEdgeTTS> {
   }
   const initPromise = (async () => {
     const client = new MsEdgeTTS({
-      connectionTimeoutMs: 3000,
-      synthesisTimeoutMs: 4500,
+      connectionTimeoutMs: 2000,
+      synthesisTimeoutMs: 3200,
     });
     await client.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
     return client;
@@ -263,7 +263,7 @@ async function synthesizeWithEdgeTts(
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         audioStream.destroy(new Error('Edge TTS stream timeout'));
-      }, 5200);
+      }, 3600);
       audioStream.on('data', (chunk: Buffer | Uint8Array) => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
@@ -417,7 +417,6 @@ async function callOpenRouter(
 
   const freeCandidates: Array<{ model: string; useJsonFormat: boolean }> = [
     { model: 'openrouter/free', useJsonFormat: false },
-    { model: 'openrouter/free', useJsonFormat: false },
     { model: 'google/gemma-4-26b-a4b-it:free', useJsonFormat: false },
     { model: 'nvidia/nemotron-3.5-lightning:free', useJsonFormat: false },
   ];
@@ -440,7 +439,7 @@ async function callOpenRouter(
   for (const candidate of candidates) {
     const { model, useJsonFormat } = candidate;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 9000);
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
     try {
       const isGemma = model.includes('gemma');
       const formattedMessages = isGemma
@@ -457,6 +456,8 @@ async function callOpenRouter(
       const payload: Record<string, unknown> = {
         model,
         messages: formattedMessages,
+        temperature: 0.85,
+        max_tokens: 450,
       };
       if (useJsonFormat) {
         payload.response_format = { type: 'json_object' };
@@ -1175,6 +1176,7 @@ async function runChatCompletion(params: {
     history.length > 0
       ? 'ONGOING DIALOGUE RULE: This is turn 2+ of the conversation. DO NOT start your reply with an opening salam greeting unless the user\'s latest message specifically gave you a salam greeting. Get straight into the answer, dua recitation, explanation, or helpful conversation.'
       : 'FIRST TURN RULE: You may greet with salam only on this first message.',
+    `VARIETY RULE: Always give a fresh, unique response/story/example (never repeat an earlier story or phrase). Variation seed: ${Date.now()}-${Math.floor(Math.random() * 10000)}.`,
     'FORMAT INSTRUCTION: Respond strictly with a single valid JSON object (no markdown fences) containing fields: "reply" (your spoken response, plain readable text without markdown asterisks or bullet clutter; when sharing a dua, place the vowelled Arabic dua cleanly separated so speech synthesis alternates seamlessly between your voice and Arabic recitation), "mood" (one of: "happy", "wink", "surprised", "sad", "reading", "smile", "main" matching your emotional tone — use "reading" for stories, duas, or Islamic teachings, "sad" when comforting someone sad/stressed, "wink" for jokes/playfulness, "surprised" for fun facts, "happy" for excitement/gratitude, "smile" for gentle encouragement, "main" for casual chat), and "detectedLanguage" ("en" or "ml" matching the active mode).',
   ]
     .filter(Boolean)
@@ -1806,11 +1808,12 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const freshSeed = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     try {
       const prompt =
         lang === 'ml'
-          ? `Today is ${today}. As Vibey, create one short, uplifting daily Islamic reminder in 100% pure, natural Malayalam script (മലയാളം) ONLY about either dua, kindness, or gratitude. Keep it warm, authentic, and family-friendly (1-2 short sentences). Never invent hadith or verses; only share well-known authentic reminders or short authentic dhikr/dua. Respond strictly in JSON with keys: "title" (100% Malayalam script only, zero English letters), "reminder" (100% Malayalam script only, zero English letters), "arabicOrPhrase" (short dhikr in Malayalam script only, e.g. "അൽഹംദുലില്ലാഹ്" or "സുബ്ഹാനല്ലാഹ്" — NEVER English/Latin letters, Arabic script, Bengali, or other scripts), "topic" ("dua" | "kindness" | "gratitude").`
-          : `Today is ${today}. As Vibey, create one short, uplifting daily Islamic reminder in 100% pure conversational English ONLY about either dua, kindness, or gratitude. Keep it concise, authentic, and family-friendly (1-2 short sentences). Never invent hadith or verses; only share well-known authentic reminders or short authentic dhikr/dua. Respond strictly in JSON with keys: "title" (English only), "reminder" (English only), "arabicOrPhrase" (short English transliterated dhikr such as "Alhamdulillah" or "SubhanAllah" — never Malayalam or Arabic script), "topic" ("dua" | "kindness" | "gratitude").`;
+          ? `Today is ${today} (refresh #${freshSeed}). As Vibey, create one brand-new, short, uplifting Islamic reminder in 100% pure, natural Malayalam script (മലയാളം) ONLY about either dua, kindness, gratitude, honesty, or patience — make it different every time. Keep it warm, authentic, and family-friendly (1-2 short sentences). Never invent hadith or verses; only share well-known authentic reminders or short authentic dhikr/dua. Respond strictly in JSON with keys: "title" (100% Malayalam script only, zero English letters), "reminder" (100% Malayalam script only, zero English letters), "arabicOrPhrase" (short dhikr in Malayalam script only, e.g. "അൽഹംദുലില്ലാഹ്" or "സുബ്ഹാനല്ലാഹ്" — NEVER English/Latin letters, Arabic script, Bengali, or other scripts), "topic" ("dua" | "kindness" | "gratitude").`
+          : `Today is ${today} (refresh #${freshSeed}). As Vibey, create one brand-new, short, uplifting Islamic reminder in 100% pure conversational English ONLY about either dua, kindness, gratitude, honesty, or patience — make it different every time. Keep it concise, authentic, and family-friendly (1-2 short sentences). Never invent hadith or verses; only share well-known authentic reminders or short authentic dhikr/dua. Respond strictly in JSON with keys: "title" (English only), "reminder" (English only), "arabicOrPhrase" (short English transliterated dhikr such as "Alhamdulillah" or "SubhanAllah" — never Malayalam or Arabic script), "topic" ("dua" | "kindness" | "gratitude").`;
 
       const reminderSchema = {
         type: 'object',

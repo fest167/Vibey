@@ -249,13 +249,30 @@ export default function App() {
     };
   }, [resetSleepTimer, cleanupMicResources]);
 
-  // Load daily Islamic reminder for selected language
+  // Load fresh Islamic reminder for selected language (uses localStorage only as offline fallback)
   const fetchDailyReminder = useCallback(
-    async (lang: Language, forceRefresh = false) => {
+    async (lang: Language, forceRefresh = true) => {
       const today = new Date().toISOString().slice(0, 10);
       const cacheKey = `vibey_daily_${today}_${lang}`;
       setDailyReminder((prev) => (prev?.language === lang ? prev : null));
-      if (!forceRefresh) {
+
+      setReminderLoading(true);
+      setReminderError(null);
+      try {
+        const res = await fetch(
+          `/api/daily-reminder?lang=${lang}${forceRefresh ? '&refresh=1' : ''}&t=${Date.now()}`
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Could not load reminder');
+        }
+        setDailyReminder(data as DailyReminder);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(data));
+        } catch {
+          // ignore
+        }
+      } catch (err: unknown) {
         try {
           const cached = localStorage.getItem(cacheKey);
           if (cached) {
@@ -272,25 +289,6 @@ export default function App() {
         } catch {
           // ignore
         }
-      }
-
-      setReminderLoading(true);
-      setReminderError(null);
-      try {
-        const res = await fetch(
-          `/api/daily-reminder?lang=${lang}${forceRefresh ? '&refresh=1' : ''}`
-        );
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || 'Could not load reminder');
-        }
-        setDailyReminder(data as DailyReminder);
-        try {
-          localStorage.setItem(cacheKey, JSON.stringify(data));
-        } catch {
-          // ignore
-        }
-      } catch (err: unknown) {
         setReminderError(
           err instanceof Error ? err.message : UI_COPY[lang].offlineError
         );

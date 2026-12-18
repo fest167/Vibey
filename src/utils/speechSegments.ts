@@ -127,7 +127,7 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
     if (ARABIC_DETECT_REGEX.test(part)) {
       const normalizedAr = normalizeArabicForTts(part);
       if (!normalizedAr) continue;
-      const pieces = splitLongText(normalizedAr, 150, 170, segments.length === 0);
+      const pieces = splitLongText(normalizedAr, 120, 170, segments.length === 0);
       for (const piece of pieces) {
         segments.push({ text: piece, lang: 'ar' });
       }
@@ -136,7 +136,7 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
       const rawNonAr = part.replace(/^[-–—:;,.\s()\[\]"']+|[-–—:;\s()\[\]"']+$/g, '').trim();
       const cleanedNonAr = baseLang === 'ml' ? normalizeMalayalamForTts(rawNonAr) : rawNonAr;
       if (!cleanedNonAr || !/[A-Za-z0-9\u0D00-\u0D7F]/.test(cleanedNonAr)) continue;
-      const pieces = splitLongText(cleanedNonAr, 110, 160, segments.length === 0);
+      const pieces = splitLongText(cleanedNonAr, 80, 170, segments.length === 0);
       for (const piece of pieces) {
         segments.push({ text: piece, lang: baseLang });
       }

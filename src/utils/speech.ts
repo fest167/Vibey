@@ -376,7 +376,7 @@ export function speakVibeyText({
   const fetchChunkAudioOnce = async (segment: SpeechSegment): Promise<ChunkAudioData> => {
     const controller = new AbortController();
     activeAborts.add(controller);
-    const timeoutId = window.setTimeout(() => controller.abort(), 14000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 8500);
     try {
       const res = await fetch('/api/tts', {
         method: 'POST',
@@ -413,7 +413,7 @@ export function speakVibeyText({
       return await fetchChunkAudioOnce(segment);
     } catch (err) {
       if (cancelled) throw err;
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
       if (cancelled) throw err;
       return await fetchChunkAudioOnce(segment);
     }
