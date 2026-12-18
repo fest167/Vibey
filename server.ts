@@ -30,18 +30,38 @@ const PORT = Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort < 6553
 const isProduction =
   process.env.NODE_ENV === 'production' || process.argv.includes('--production');
 
+function parseKeyList(rawValues: Array<string | undefined>): string[] {
+  const keys = new Set<string>();
+  for (const raw of rawValues) {
+    if (!raw) continue;
+    for (const part of raw.split(',')) {
+      const trimmed = part.trim();
+      if (trimmed && !trimmed.startsWith('MY_')) {
+        keys.add(trimmed);
+      }
+    }
+  }
+  return Array.from(keys);
+}
+
+function getOpenRouterKeys(): string[] {
+  return parseKeyList([
+    process.env.open_router,
+    process.env.OPEN_ROUTER,
+    process.env.open_router_2,
+    process.env.OPENROUTER_API_KEY,
+    process.env.OPENROUTER_API_KEY_2,
+    process.env.OPENROUTER_KEY,
+    process.env.open_router_api_key,
+  ]);
+}
+
 function getOpenRouterKey(): string | undefined {
-  return (
-    process.env.open_router ||
-    process.env.OPEN_ROUTER ||
-    process.env.OPENROUTER_API_KEY ||
-    process.env.OPENROUTER_KEY ||
-    process.env.open_router_api_key
-  );
+  return getOpenRouterKeys().find((k) => !exhaustedOpenRouterKeys.has(k));
 }
 
 function getVibeyLsKeys(): string[] {
-  const rawValues = [
+  return parseKeyList([
     process.env.vibey_ls,
     process.env.VIBEY_LS,
     process.env.vibey_ls_2,
@@ -54,18 +74,7 @@ function getVibeyLsKeys(): string[] {
     process.env.XI_API_KEY,
     process.env.xi_api_key,
     process.env.ELEVEN_LABS_API_KEY,
-  ];
-  const keys = new Set<string>();
-  for (const raw of rawValues) {
-    if (!raw) continue;
-    for (const part of raw.split(',')) {
-      const trimmed = part.trim();
-      if (trimmed && !trimmed.startsWith('MY_')) {
-        keys.add(trimmed);
-      }
-    }
-  }
-  return Array.from(keys);
+  ]);
 }
 
 function getVibeyLsKey(): string | undefined {
@@ -101,36 +110,40 @@ function getOpenAiKey(): string | undefined {
   );
 }
 
-function getGeminiKey(): string | undefined {
-  return (
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    process.env.GOOGLE_GENERATIVE_AI_API_KEY
-  );
+function getGeminiKeys(): string[] {
+  return parseKeyList([
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GOOGLE_API_KEY,
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+  ]);
 }
 
-const geminiKey = getGeminiKey();
+const geminiFallbackClients = getGeminiKeys().map(
+  (apiKey) =>
+    new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: { 'User-Agent': 'aistudio-build' },
+        timeout: 20000,
+      },
+    })
+);
 
-const geminiFallbackAi = geminiKey
-  ? new GoogleGenAI({
-    apiKey: geminiKey,
-    httpOptions: {
-      headers: { 'User-Agent': 'aistudio-build' },
-      timeout: 20000,
-    },
-  })
-  : null;
+const geminiAudioClients = getGeminiKeys().map(
+  (apiKey) =>
+    new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: { 'User-Agent': 'aistudio-build' },
+        timeout: 20000,
+      },
+    })
+);
 
-const geminiAudioAi = geminiKey
-  ? new GoogleGenAI({
-    apiKey: geminiKey,
-    apiVersion: 'v1beta',
-    httpOptions: {
-      headers: { 'User-Agent': 'aistudio-build' },
-      timeout: 20000,
-    },
-  })
-  : null;
+const geminiFallbackAi = geminiFallbackClients[0] ?? null;
+const geminiAudioAi = geminiAudioClients[0] ?? null;
 
 const BASE_VIBEY_PROMPT = `You are Vibey, a cute, cheerful, warm AI companion who lives in a fluffy body with glowing antennae. You follow Islamic values and etiquette in everything you say.
 Personality: adorable, playful, kind, encouraging, a little bubbly, never rude. Keep replies short and conversational (1 to 2 short cute sentences) unless the user asks for a story, dua recitation, or detail, because your replies will be spoken aloud.
@@ -423,7 +436,7 @@ function extractJsonObject(raw: string): string {
 }
 
 let cachedOrCandidate: { model: string; useJsonFormat: boolean } | null = null;
-let openRouterCreditsExhausted = false;
+const exhaustedOpenRouterKeys = new Set<string>();
 let openRouterDailyLimitUntil = 0;
 const exhaustedElevenLabsKeys = new Set<string>();
 
@@ -432,12 +445,12 @@ async function callOpenRouter(
   systemInstruction: string,
   messages: Array<{ role: 'user' | 'assistant'; content: string }>
 ): Promise<string> {
-  if (Date.now() < openRouterDailyLimitUntil) {
+  if (Date.now() < openRouterDailyLimitUntil && getOpenRouterKeys().length <= 1) {
     throw Object.assign(new Error('OpenRouter daily free limit reached'), { status: 429 });
   }
 
   const paidCandidates: Array<{ model: string; useJsonFormat: boolean }> =
-    openRouterCreditsExhausted
+    exhaustedOpenRouterKeys.has(key)
       ? []
       : [
         { model: 'google/gemini-2.0-flash-001', useJsonFormat: true },
@@ -512,13 +525,24 @@ async function callOpenRouter(
 
       if (!res.ok) {
         const msg = data?.error?.message || `OpenRouter HTTP ${res.status}`;
-        if (res.status === 402) {
-          openRouterCreditsExhausted = true;
+        if (res.status === 401 || res.status === 402) {
+          exhaustedOpenRouterKeys.add(key);
+          const nextKey = getOpenRouterKey();
+          if (nextKey && nextKey !== key) {
+            return callOpenRouter(nextKey, systemInstruction, messages);
+          }
         }
         lastError = Object.assign(new Error(msg), { status: res.status });
-        if (msg.includes('free-models-per-day')) {
-          openRouterDailyLimitUntil = Date.now() + 15 * 60 * 1000;
-          throw lastError;
+        if (msg.includes('free-models-per-day') || res.status === 429) {
+          exhaustedOpenRouterKeys.add(key);
+          const nextKey = getOpenRouterKey();
+          if (nextKey && nextKey !== key) {
+            return callOpenRouter(nextKey, systemInstruction, messages);
+          }
+          if (msg.includes('free-models-per-day')) {
+            openRouterDailyLimitUntil = Date.now() + 15 * 60 * 1000;
+            throw lastError;
+          }
         }
         if (
           res.status === 400 ||
@@ -560,23 +584,31 @@ async function callGeminiFallback(
   prompt: string,
   schema: Record<string, unknown>
 ): Promise<string> {
-  if (!geminiFallbackAi) {
+  if (geminiFallbackClients.length === 0) {
     throw new Error('No fallback AI client available');
   }
-  const interaction = await geminiFallbackAi.interactions.create({
-    model: 'gemini-3.5-flash-lite',
-    input: prompt,
-    system_instruction: systemInstruction,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema,
-    },
-    store: false,
-  });
-  const text = interaction.output_text?.trim();
-  if (!text) throw new Error('Empty response from Gemini fallback');
-  return text;
+  let lastErr: unknown;
+  for (const client of geminiFallbackClients) {
+    try {
+      const interaction = await client.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: prompt,
+        system_instruction: systemInstruction,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema,
+        },
+        store: false,
+      });
+      const text = interaction.output_text?.trim();
+      if (text) return text;
+      lastErr = new Error('Empty response from Gemini fallback');
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Gemini fallback failed');
 }
 
 async function synthesizeWithElevenLabs(
@@ -622,7 +654,12 @@ async function synthesizeWithElevenLabs(
 
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
-        if (res.status === 401 || res.status === 402 || errText.includes('quota_exceeded')) {
+        if (
+          res.status === 401 ||
+          res.status === 402 ||
+          res.status === 429 ||
+          errText.includes('quota_exceeded')
+        ) {
           exhaustedElevenLabsKeys.add(key);
           const nextKey = getVibeyLsKey();
           if (nextKey && nextKey !== key) {
@@ -899,7 +936,12 @@ async function transcribeWithElevenLabs(
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      if (res.status === 401 || res.status === 402 || errText.includes('quota_exceeded')) {
+      if (
+        res.status === 401 ||
+        res.status === 402 ||
+        res.status === 429 ||
+        errText.includes('quota_exceeded')
+      ) {
         exhaustedElevenLabsKeys.add(key);
         const nextKey = getVibeyLsKey();
         if (nextKey && nextKey !== key) {
@@ -1434,30 +1476,109 @@ async function runChatCompletion(params: {
   };
 
   let rawText: string;
-  const preferGemini = Boolean(geminiFallbackAi) && Date.now() >= geminiChatCooldownUntil && (uiLanguage === 'ml' || openRouterCreditsExhausted || !openRouterKey);
-  if (preferGemini) {
+  const openAiKey = getOpenAiKey();
+  const preferGemini =
+    Boolean(geminiFallbackAi) &&
+    Date.now() >= geminiChatCooldownUntil &&
+    (uiLanguage === 'ml' || exhaustedOpenRouterKeys.size > 0 || !openRouterKey);
+
+  const callOpenAiChat = async (): Promise<string> => {
+    if (!openAiKey) throw new Error('OpenAI key not configured');
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
     try {
-      rawText = await callGeminiChat();
-    } catch (gemErr) {
-      const status =
-        typeof gemErr === 'object' && gemErr !== null && 'status' in gemErr
-          ? Number((gemErr as { status?: number }).status)
-          : 0;
-      if (status === 429) {
-        geminiChatCooldownUntil = Date.now() + 5 * 60 * 1000;
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${openAiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          messages: [{ role: 'system', content: systemInstruction }, ...orMessages],
+          temperature: 0.8,
+          max_tokens: 900,
+          response_format: { type: 'json_object' },
+        }),
+        signal: controller.signal,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        choices?: Array<{ message?: { content?: string | null } }>;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        throw Object.assign(new Error(data?.error?.message || `OpenAI HTTP ${res.status}`), {
+          status: res.status,
+        });
       }
-      if (!openRouterKey) throw gemErr;
-      rawText = await callOpenRouter(openRouterKey, systemInstruction, orMessages);
+      const text = data?.choices?.[0]?.message?.content?.trim();
+      if (!text) throw new Error('Empty response from OpenAI');
+      return text;
+    } finally {
+      clearTimeout(timeoutId);
     }
-  } else if (openRouterKey) {
-    try {
-      rawText = await callOpenRouter(openRouterKey, systemInstruction, orMessages);
-    } catch (orErr) {
-      if (!geminiFallbackAi) throw orErr;
-      rawText = await callGeminiChat();
+  };
+
+  const providers: Array<() => Promise<string>> = [];
+  if (preferGemini) {
+    if (geminiFallbackAi) {
+      providers.push(async () => {
+        try {
+          return await callGeminiChat();
+        } catch (gemErr) {
+          const status =
+            typeof gemErr === 'object' && gemErr !== null && 'status' in gemErr
+              ? Number((gemErr as { status?: number }).status)
+              : 0;
+          if (status === 429) {
+            geminiChatCooldownUntil = Date.now() + 5 * 60 * 1000;
+          }
+          throw gemErr;
+        }
+      });
+    }
+    if (openRouterKey) {
+      providers.push(() => callOpenRouter(openRouterKey, systemInstruction, orMessages));
     }
   } else {
-    rawText = await callGeminiChat();
+    if (openRouterKey) {
+      providers.push(() => callOpenRouter(openRouterKey, systemInstruction, orMessages));
+    }
+    if (geminiFallbackAi) {
+      providers.push(async () => {
+        try {
+          return await callGeminiChat();
+        } catch (gemErr) {
+          const status =
+            typeof gemErr === 'object' && gemErr !== null && 'status' in gemErr
+              ? Number((gemErr as { status?: number }).status)
+              : 0;
+          if (status === 429) {
+            geminiChatCooldownUntil = Date.now() + 5 * 60 * 1000;
+          }
+          throw gemErr;
+        }
+      });
+    }
+  }
+  if (openAiKey) {
+    providers.push(callOpenAiChat);
+  }
+
+  let lastProviderErr: unknown = null;
+  rawText = '';
+  for (const runProvider of providers) {
+    try {
+      rawText = await runProvider();
+      if (rawText) break;
+    } catch (err) {
+      lastProviderErr = err;
+    }
+  }
+
+  if (!rawText) {
+    if (lastProviderErr) throw lastProviderErr;
+    return getLocalFallbackChatReply(message, uiLanguage);
   }
 
   const parseChatPayload = (raw: string): { reply: string; mood: string } => {
