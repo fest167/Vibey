@@ -839,7 +839,8 @@ function extensionForMime(mime: string): string {
 async function transcribeWithElevenLabs(
   key: string,
   audioBuffer: Buffer,
-  mimeType: string
+  mimeType: string,
+  lang: Language
 ): Promise<string> {
   if (elevenLabsQuotaExhausted) {
     throw Object.assign(new Error('ElevenLabs quota exhausted'), { status: 402 });
@@ -852,6 +853,7 @@ async function transcribeWithElevenLabs(
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(audioBuffer)], { type: cleanMime }), `speech.${ext}`);
     form.append('model_id', 'scribe_v1');
+    form.append('language_code', lang === 'ml' ? 'mal' : 'eng');
 
     const res = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
       method: 'POST',
@@ -1165,7 +1167,7 @@ async function transcribeSpeechAudio(
 
   if (vibeyLsKey && !elevenLabsQuotaExhausted) {
     try {
-      const elText = await transcribeWithElevenLabs(vibeyLsKey, buf, mimeType);
+      const elText = await transcribeWithElevenLabs(vibeyLsKey, buf, mimeType, lang);
       if (elText && (lang !== 'ml' || containsMalayalamScript(elText))) {
         return { text: elText, detectedLanguage: lang };
       }

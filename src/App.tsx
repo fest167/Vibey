@@ -882,11 +882,7 @@ export default function App() {
     speechCleanupRef.current?.();
     cancelSpeech();
 
-    const preferRecorder =
-      languageRef.current === 'ml' &&
-      isAudioRecordingSupported() &&
-      !serverSttUnavailableRef.current;
-    if (!preferRecorder && (!isAudioRecordingSupported() || isSpeechRecognitionSupported())) {
+    if (isSpeechRecognitionSupported()) {
       if (startSpeechRecognitionFallback()) return;
     }
 
