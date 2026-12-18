@@ -1113,32 +1113,98 @@ function extractFirstSpeechSegment(
   return segments[0] ?? null;
 }
 
+async function transcribeWithOpenAi(
+  key: string,
+  audioBuffer: Buffer,
+  mimeType: string,
+  lang: Language
+): Promise<string> {
+  const ext = mimeType.includes('mp4')
+    ? 'm4a'
+    : mimeType.includes('ogg')
+      ? 'ogg'
+      : mimeType.includes('wav')
+        ? 'wav'
+        : 'webm';
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array(audioBuffer)], { type: mimeType }), `speech.${ext}`);
+  form.append('model', 'whisper-1');
+  form.append('language', lang === 'ml' ? 'ml' : 'en');
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+      signal: controller.signal,
+    });
+    const data = (await res.json().catch(() => ({}))) as { text?: string; error?: { message?: string } };
+    if (!res.ok) {
+      throw Object.assign(new Error(data?.error?.message || `OpenAI STT HTTP ${res.status}`), {
+        status: res.status,
+      });
+    }
+    return (data.text || '').trim();
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 async function transcribeSpeechAudio(
   audioBase64: string,
   mimeType: string,
   lang: Language
 ): Promise<{ text: string; detectedLanguage: Language }> {
   const vibeyLsKey = getVibeyLsKey();
+  const openAiKey = getOpenAiKey();
+  const buf = Buffer.from(audioBase64, 'base64');
   let text = '';
-  let elSucceeded = false;
+  let lastErr: unknown = null;
 
   if (vibeyLsKey && !elevenLabsQuotaExhausted) {
     try {
-      const buf = Buffer.from(audioBase64, 'base64');
       const elText = await transcribeWithElevenLabs(vibeyLsKey, buf, mimeType);
-      if (lang !== 'ml' || containsMalayalamScript(elText)) {
-        text = elText;
-        elSucceeded = true;
+      if (elText && (lang !== 'ml' || containsMalayalamScript(elText))) {
+        return { text: elText, detectedLanguage: lang };
       }
     } catch (elErr) {
+      lastErr = elErr;
       const msg = elErr instanceof Error ? elErr.message : String(elErr);
-      console.log(`vibey_ls STT failed, trying Gemini transcribe fallback: ${msg}`);
-      if (!geminiAudioAi) throw elErr;
+      console.log(`vibey_ls STT failed, trying fallback: ${msg}`);
     }
   }
 
-  if (!elSucceeded && geminiAudioAi) {
-    text = await transcribeWithGemini(audioBase64, mimeType, lang);
+  if (geminiAudioAi) {
+    try {
+      text = await transcribeWithGemini(audioBase64, mimeType, lang);
+      if (text) {
+        return { text, detectedLanguage: lang };
+      }
+    } catch (gemErr) {
+      lastErr = gemErr;
+      console.log('Gemini STT failed:', gemErr instanceof Error ? gemErr.message : String(gemErr));
+    }
+  }
+
+  if (openAiKey) {
+    try {
+      text = await transcribeWithOpenAi(openAiKey, buf, mimeType, lang);
+      if (text) {
+        return { text, detectedLanguage: lang };
+      }
+    } catch (oaErr) {
+      lastErr = oaErr;
+      console.log('OpenAI STT failed:', oaErr instanceof Error ? oaErr.message : String(oaErr));
+    }
+  }
+
+  if (!vibeyLsKey && !geminiAudioAi && !openAiKey) {
+    throw Object.assign(new Error('No speech-to-text provider configured.'), { status: 503 });
+  }
+  if (lastErr) {
+    throw lastErr;
   }
 
   return { text, detectedLanguage: lang };

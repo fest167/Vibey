@@ -145,6 +145,7 @@ export default function App() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const micMeterTimerRef = useRef<number | null>(null);
   const micAudioCtxRef = useRef<AudioContext | null>(null);
+  const serverSttUnavailableRef = useRef(false);
   const startingMicRef = useRef(false);
   const discardRecordingRef = useRef(false);
   const recordingStartedAtRef = useRef(0);
@@ -566,11 +567,12 @@ export default function App() {
     setMood('listening');
 
     rec.onresult = (event) => {
-      let combined = '';
+      const parts: string[] = [];
       for (let i = 0; i < event.results.length; i++) {
-        combined += event.results[i][0].transcript;
+        const piece = event.results[i][0].transcript.trim();
+        if (piece) parts.push(piece);
       }
-      const trimmed = combined.trim();
+      const trimmed = parts.join(' ').trim();
       transcriptRef.current = trimmed;
       setLiveTranscript(trimmed);
       setMicLevel(0.25);
@@ -700,7 +702,7 @@ export default function App() {
         if (
           audioBlob.size < 900 ||
           durationMs < 280 ||
-          (!manualStopRef.current && !hasSpokenRef.current)
+          (!manualStopRef.current && !hasSpokenRef.current && audioBlob.size < 2500)
         ) {
           setVibeyState('idle');
           setMood('main');
@@ -712,6 +714,8 @@ export default function App() {
         setMood('standing');
         setLiveTranscript('');
 
+        const sttController = new AbortController();
+        const sttTimeoutId = window.setTimeout(() => sttController.abort(), 18000);
         try {
           const base64Audio = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
@@ -727,6 +731,7 @@ export default function App() {
           const res = await fetch('/api/transcribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal: sttController.signal,
             body: JSON.stringify({
               audioBase64: base64Audio,
               mimeType: mime,
@@ -741,6 +746,9 @@ export default function App() {
           };
 
           if (!res.ok) {
+            if (res.status === 503 || res.status >= 500) {
+              serverSttUnavailableRef.current = true;
+            }
             throw new Error(data.error || UI_COPY[currentLang].offlineError);
           }
 
@@ -754,6 +762,9 @@ export default function App() {
 
           sendMessageRef.current(transcript, data.detectedLanguage);
         } catch (err: unknown) {
+          if (serverSttUnavailableRef.current && isSpeechRecognitionSupported()) {
+            if (startSpeechRecognitionFallback()) return;
+          }
           const msg =
             err instanceof Error && err.message
               ? err.message
@@ -761,6 +772,8 @@ export default function App() {
           setVibeyState('idle');
           setMood('sad');
           setBubbleText(msg);
+        } finally {
+          window.clearTimeout(sttTimeoutId);
         }
       };
 
@@ -792,7 +805,7 @@ export default function App() {
             setMicLevel(rms);
 
             const now = Date.now();
-            if (rms > 0.024) {
+            if (rms > 0.007) {
               hasSpokenRef.current = true;
               lastSpeechAtRef.current = now;
             }
@@ -869,7 +882,10 @@ export default function App() {
     speechCleanupRef.current?.();
     cancelSpeech();
 
-    const preferRecorder = languageRef.current === 'ml' && isAudioRecordingSupported();
+    const preferRecorder =
+      languageRef.current === 'ml' &&
+      isAudioRecordingSupported() &&
+      !serverSttUnavailableRef.current;
     if (!preferRecorder && (!isAudioRecordingSupported() || isSpeechRecognitionSupported())) {
       if (startSpeechRecognitionFallback()) return;
     }
