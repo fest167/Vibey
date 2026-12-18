@@ -16,6 +16,7 @@ import type {
 import { computeHardwareActuatorState } from './src/utils/hardwareProtocol.ts';
 import { buildDuaKnowledgePrompt } from './src/data/comprehensiveDuas.ts';
 import {
+  normalizeMalayalamForTts,
   splitSpeechSegments,
   type SpeechLanguage,
 } from './src/utils/speechSegments.ts';
@@ -956,6 +957,7 @@ async function synthesizeSpeechAudio(
 
     const isArabicMode = lang === 'ar' || hasArabic;
     const hasMalayalam = !isArabicMode && (containsMalayalamScript(text) || lang === 'ml');
+    const ttsText = hasMalayalam ? normalizeMalayalamForTts(text) : text;
 
     const sarvamKey = getSarvamKey();
     const vibeyLsKey = getVibeyLsKey();
@@ -999,39 +1001,39 @@ async function synthesizeSpeechAudio(
       if (sarvamKey) {
         providers.push({
           name: 'Sarvam-AI',
-          fn: () => synthesizeWithSarvam(sarvamKey, text),
+          fn: () => synthesizeWithSarvam(sarvamKey, ttsText),
         });
       }
       providers.push({
         name: 'Edge-Neural-TTS',
-        fn: () => synthesizeWithEdgeTts(text, 'ml'),
+        fn: () => synthesizeWithEdgeTts(ttsText, 'ml'),
       });
       providers.push({
         name: 'Google-Translate-TTS',
-        fn: () => synthesizeWithGoogleTranslateTts(text, 'ml'),
+        fn: () => synthesizeWithGoogleTranslateTts(ttsText, 'ml'),
       });
       if (hasGemini) {
         providers.push({
           name: 'Gemini-TTS',
-          fn: () => synthesizeWithGemini(text, lang, voice),
+          fn: () => synthesizeWithGemini(ttsText, lang, voice),
         });
       }
       if (vibeyLsKey && !elevenLabsQuotaExhausted) {
         providers.push({
           name: 'ElevenLabs',
-          fn: () => synthesizeWithElevenLabs(vibeyLsKey, text, lang),
+          fn: () => synthesizeWithElevenLabs(vibeyLsKey, ttsText, lang),
         });
       }
       if (googleTtsKey) {
         providers.push({
           name: 'Google-Cloud-TTS',
-          fn: () => synthesizeWithGoogleCloudTts(googleTtsKey, text, lang),
+          fn: () => synthesizeWithGoogleCloudTts(googleTtsKey, ttsText, lang),
         });
       }
       if (openAiKey) {
         providers.push({
           name: 'OpenAI-TTS',
-          fn: () => synthesizeWithOpenAi(openAiKey, text),
+          fn: () => synthesizeWithOpenAi(openAiKey, ttsText),
         });
       }
     } else {

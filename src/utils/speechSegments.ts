@@ -34,6 +34,13 @@ export function normalizeArabicForTts(arabicText: string): string {
     .trim();
 }
 
+/**
+ * Formats chapter:verse colons (e.g. "2:255") so Malayalam TTS speaks "അധ്യായം" instead of "colon".
+ */
+export function normalizeMalayalamForTts(text: string): string {
+  return text.replace(/(\d+)\s*:\s*(\d+)/g, '$1 അധ്യായം $2');
+}
+
 function splitLongText(text: string, firstChunkMax: number, nextChunkMax: number, isFirstOverall: boolean): string[] {
   const normalized = text.replace(/\s+/g, ' ').trim();
   if (!normalized) return [];
@@ -126,7 +133,8 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
       }
     } else {
       // Strip stray separator punctuation left around extracted Arabic blocks
-      const cleanedNonAr = part.replace(/^[-–—:;,.\s()\[\]"']+|[-–—:;\s()\[\]"']+$/g, '').trim();
+      const rawNonAr = part.replace(/^[-–—:;,.\s()\[\]"']+|[-–—:;\s()\[\]"']+$/g, '').trim();
+      const cleanedNonAr = baseLang === 'ml' ? normalizeMalayalamForTts(rawNonAr) : rawNonAr;
       if (!cleanedNonAr || !/[A-Za-z0-9\u0D00-\u0D7F]/.test(cleanedNonAr)) continue;
       const pieces = splitLongText(cleanedNonAr, 110, 160, segments.length === 0);
       for (const piece of pieces) {
