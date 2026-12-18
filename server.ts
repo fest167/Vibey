@@ -439,7 +439,7 @@ async function callOpenRouter(
   for (const candidate of candidates) {
     const { model, useJsonFormat } = candidate;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    const timeoutId = setTimeout(() => controller.abort(), 9500);
     try {
       const isGemma = model.includes('gemma');
       const formattedMessages = isGemma
@@ -456,8 +456,8 @@ async function callOpenRouter(
       const payload: Record<string, unknown> = {
         model,
         messages: formattedMessages,
-        temperature: 0.85,
-        max_tokens: 450,
+        temperature: 0.8,
+        max_tokens: 900,
       };
       if (useJsonFormat) {
         payload.response_format = { type: 'json_object' };

@@ -459,10 +459,13 @@ export default function App() {
       setVibeyState('thinking');
       setMood('standing');
 
+      const chatController = new AbortController();
+      const chatTimeoutId = window.setTimeout(() => chatController.abort(), 22000);
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: chatController.signal,
           body: JSON.stringify({
             message: raw,
             language: effectiveLang,
@@ -502,11 +505,15 @@ export default function App() {
         speakAndAnimate(replyText, replyLang, replyMood, userSaysThanks || replyMood === 'happy');
       } catch (err: unknown) {
         const fallbackLine =
-          err instanceof Error && err.message
-            ? err.message
-            : UI_COPY[effectiveLang].offlineError;
+          err instanceof Error && err.name === 'AbortError'
+            ? UI_COPY[effectiveLang].offlineError
+            : err instanceof Error && err.message
+              ? err.message
+              : UI_COPY[effectiveLang].offlineError;
         setMood('sad');
         speakAndAnimate(fallbackLine, effectiveLang, 'sad', false);
+      } finally {
+        window.clearTimeout(chatTimeoutId);
       }
     },
     [inputValue, language, kidsMode, messages, resetSleepTimer, speakAndAnimate]
