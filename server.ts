@@ -40,18 +40,36 @@ function getOpenRouterKey(): string | undefined {
   );
 }
 
+function getVibeyLsKeys(): string[] {
+  const rawValues = [
+    process.env.vibey_ls,
+    process.env.VIBEY_LS,
+    process.env.vibey_ls_2,
+    process.env.VIBEY_LS_2,
+    process.env.vibey_ls_key,
+    process.env.VIBEY_LS_KEY,
+    process.env.ELEVENLABS_API_KEY,
+    process.env.ELEVENLABS_API_KEY_2,
+    process.env.elevenlabs_api_key,
+    process.env.XI_API_KEY,
+    process.env.xi_api_key,
+    process.env.ELEVEN_LABS_API_KEY,
+  ];
+  const keys = new Set<string>();
+  for (const raw of rawValues) {
+    if (!raw) continue;
+    for (const part of raw.split(',')) {
+      const trimmed = part.trim();
+      if (trimmed && !trimmed.startsWith('MY_')) {
+        keys.add(trimmed);
+      }
+    }
+  }
+  return Array.from(keys);
+}
+
 function getVibeyLsKey(): string | undefined {
-  return (
-    process.env.vibey_ls ||
-    process.env.VIBEY_LS ||
-    process.env.vibey_ls_key ||
-    process.env.VIBEY_LS_KEY ||
-    process.env.ELEVENLABS_API_KEY ||
-    process.env.elevenlabs_api_key ||
-    process.env.XI_API_KEY ||
-    process.env.xi_api_key ||
-    process.env.ELEVEN_LABS_API_KEY
-  );
+  return getVibeyLsKeys().find((k) => !exhaustedElevenLabsKeys.has(k));
 }
 
 function getSarvamKey(): string | undefined {
@@ -407,7 +425,7 @@ function extractJsonObject(raw: string): string {
 let cachedOrCandidate: { model: string; useJsonFormat: boolean } | null = null;
 let openRouterCreditsExhausted = false;
 let openRouterDailyLimitUntil = 0;
-let elevenLabsQuotaExhausted = false;
+const exhaustedElevenLabsKeys = new Set<string>();
 
 async function callOpenRouter(
   key: string,
@@ -566,7 +584,7 @@ async function synthesizeWithElevenLabs(
   text: string,
   lang: SpeechLanguage
 ): Promise<{ audioBase64: string; mimeType: string }> {
-  if (elevenLabsQuotaExhausted) {
+  if (exhaustedElevenLabsKeys.has(key)) {
     throw Object.assign(new Error('ElevenLabs quota exhausted'), { status: 402 });
   }
   // Warm, friendly voice ID (Sarah: EXAVITQu4vr4xnSDxMaL, Aria: 9BWtsMINqrJLrRacOk9x)
@@ -605,7 +623,11 @@ async function synthesizeWithElevenLabs(
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
         if (res.status === 401 || res.status === 402 || errText.includes('quota_exceeded')) {
-          elevenLabsQuotaExhausted = true;
+          exhaustedElevenLabsKeys.add(key);
+          const nextKey = getVibeyLsKey();
+          if (nextKey && nextKey !== key) {
+            return synthesizeWithElevenLabs(nextKey, text, lang);
+          }
         }
         lastErr = Object.assign(new Error(errText.slice(0, 200) || `ElevenLabs HTTP ${res.status}`), {
           status: res.status,
@@ -853,7 +875,7 @@ async function transcribeWithElevenLabs(
   mimeType: string,
   lang: Language
 ): Promise<string> {
-  if (elevenLabsQuotaExhausted) {
+  if (exhaustedElevenLabsKeys.has(key)) {
     throw Object.assign(new Error('ElevenLabs quota exhausted'), { status: 402 });
   }
   const controller = new AbortController();
@@ -878,7 +900,11 @@ async function transcribeWithElevenLabs(
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       if (res.status === 401 || res.status === 402 || errText.includes('quota_exceeded')) {
-        elevenLabsQuotaExhausted = true;
+        exhaustedElevenLabsKeys.add(key);
+        const nextKey = getVibeyLsKey();
+        if (nextKey && nextKey !== key) {
+          return transcribeWithElevenLabs(nextKey, audioBuffer, mimeType, lang);
+        }
       }
       throw Object.assign(
         new Error(errText.slice(0, 200) || `ElevenLabs STT HTTP ${res.status}`),
@@ -999,7 +1025,7 @@ async function synthesizeSpeechAudio(
           fn: () => synthesizeWithGemini(text, 'ar', voice),
         });
       }
-      if (vibeyLsKey && !elevenLabsQuotaExhausted) {
+      if (vibeyLsKey) {
         providers.push({
           name: 'ElevenLabs',
           fn: () => synthesizeWithElevenLabs(vibeyLsKey, text, 'ar'),
@@ -1032,7 +1058,7 @@ async function synthesizeSpeechAudio(
           fn: () => synthesizeWithGemini(ttsText, lang, voice),
         });
       }
-      if (vibeyLsKey && !elevenLabsQuotaExhausted) {
+      if (vibeyLsKey) {
         providers.push({
           name: 'ElevenLabs',
           fn: () => synthesizeWithElevenLabs(vibeyLsKey, ttsText, lang),
@@ -1055,7 +1081,7 @@ async function synthesizeSpeechAudio(
         name: 'Edge-Neural-TTS',
         fn: () => synthesizeWithEdgeTts(text, 'en'),
       });
-      if (vibeyLsKey && !elevenLabsQuotaExhausted) {
+      if (vibeyLsKey) {
         providers.push({
           name: 'ElevenLabs',
           fn: () => synthesizeWithElevenLabs(vibeyLsKey, text, lang),
@@ -1171,7 +1197,7 @@ async function transcribeSpeechAudio(
   let text = '';
   let lastErr: unknown = null;
 
-  if (vibeyLsKey && !elevenLabsQuotaExhausted) {
+  if (vibeyLsKey) {
     try {
       const elText = await transcribeWithElevenLabs(vibeyLsKey, buf, mimeType, lang);
       if (elText && (lang !== 'ml' || containsMalayalamScript(elText))) {
