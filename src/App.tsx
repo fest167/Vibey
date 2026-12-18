@@ -145,7 +145,7 @@ export default function App() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const micMeterTimerRef = useRef<number | null>(null);
   const micAudioCtxRef = useRef<AudioContext | null>(null);
-  const serverSttUnavailableRef = useRef(false);
+  const triedSpeechRecRef = useRef(false);
   const startingMicRef = useRef(false);
   const discardRecordingRef = useRef(false);
   const recordingStartedAtRef = useRef(0);
@@ -551,6 +551,7 @@ export default function App() {
 
     transcriptRef.current = '';
     manualStopRef.current = false;
+    triedSpeechRecRef.current = true;
     let hadError = false;
     let fallingBackToRecorder = false;
     let silenceTimer: number | null = null;
@@ -746,9 +747,6 @@ export default function App() {
           };
 
           if (!res.ok) {
-            if (res.status === 503 || res.status >= 500) {
-              serverSttUnavailableRef.current = true;
-            }
             throw new Error(data.error || UI_COPY[currentLang].offlineError);
           }
 
@@ -762,7 +760,7 @@ export default function App() {
 
           sendMessageRef.current(transcript, data.detectedLanguage);
         } catch (err: unknown) {
-          if (serverSttUnavailableRef.current && isSpeechRecognitionSupported()) {
+          if (!triedSpeechRecRef.current && isSpeechRecognitionSupported()) {
             if (startSpeechRecognitionFallback()) return;
           }
           const msg =
@@ -881,6 +879,7 @@ export default function App() {
 
     speechCleanupRef.current?.();
     cancelSpeech();
+    triedSpeechRecRef.current = false;
 
     if (isSpeechRecognitionSupported()) {
       if (startSpeechRecognitionFallback()) return;

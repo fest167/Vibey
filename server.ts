@@ -1121,15 +1121,10 @@ async function transcribeWithOpenAi(
   mimeType: string,
   lang: Language
 ): Promise<string> {
-  const ext = mimeType.includes('mp4')
-    ? 'm4a'
-    : mimeType.includes('ogg')
-      ? 'ogg'
-      : mimeType.includes('wav')
-        ? 'wav'
-        : 'webm';
+  const cleanMime = normalizeAudioMimeType(mimeType);
+  const ext = extensionForMime(cleanMime);
   const form = new FormData();
-  form.append('file', new Blob([new Uint8Array(audioBuffer)], { type: mimeType }), `speech.${ext}`);
+  form.append('file', new Blob([new Uint8Array(audioBuffer)], { type: cleanMime }), `speech.${ext}`);
   form.append('model', 'whisper-1');
   form.append('language', lang === 'ml' ? 'ml' : 'en');
 

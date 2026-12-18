@@ -32,7 +32,9 @@ export function unlockAudioPlayback(): void {
     source.buffer = buffer;
     source.connect(ctx.destination);
     source.start(0);
-    audioUnlocked = true;
+    if (ctx.state === 'running') {
+      audioUnlocked = true;
+    }
   } catch {
     // Ignore if browser blocks before first gesture
   }
@@ -533,8 +535,7 @@ export function speakVibeyText({
       }
       activeAudio = audio;
 
-      audio.onended = advance;
-      audio.onerror = () => {
+      const handlePlaybackFailure = () => {
         revokeObjectUrl();
         if (idx === 0 && !cancelled) {
           cleanupTimers();
@@ -544,16 +545,13 @@ export function speakVibeyText({
         }
       };
 
+      audio.onended = advance;
+      audio.onerror = handlePlaybackFailure;
+
       try {
         await audio.play();
       } catch {
-        if (idx === 0 && !cancelled) {
-          cleanupTimers();
-          revokeObjectUrl();
-          speakWithBrowserFallback(0);
-        } else {
-          advance();
-        }
+        handlePlaybackFailure();
       }
     };
 
