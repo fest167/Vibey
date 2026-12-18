@@ -7,6 +7,7 @@ import {
 } from './speechSegments';
 
 let sharedAudioCtx: AudioContext | null = null;
+let audioUnlocked = false;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -19,6 +20,22 @@ function getAudioContext(): AudioContext | null {
     sharedAudioCtx.resume().catch(() => {});
   }
   return sharedAudioCtx;
+}
+
+/** Unlocks Web Audio playback on iOS/mobile browsers during a user gesture. */
+export function unlockAudioPlayback(): void {
+  const ctx = getAudioContext();
+  if (!ctx || audioUnlocked) return;
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+    audioUnlocked = true;
+  } catch {
+    // Ignore if browser blocks before first gesture
+  }
 }
 
 export function playSoftChime(type: 'giggle' | 'wake' | 'listen' | 'pop', isMuted: boolean) {
@@ -211,6 +228,7 @@ export function speakVibeyText({
   onMissingMlVoice,
 }: SpeakOptions): () => void {
   cancelSpeech();
+  unlockAudioPlayback();
 
   if (isMuted || !text.trim()) {
     onEnd?.();
@@ -226,6 +244,7 @@ export function speakVibeyText({
 
   let cancelled = false;
   let activeAudio: HTMLAudioElement | null = null;
+  let activeSource: AudioBufferSourceNode | null = null;
   let activeObjectUrl: string | null = null;
   let cadenceTimer: number | null = null;
   let safetyTimer: number | null = null;
@@ -249,6 +268,16 @@ export function speakVibeyText({
   };
 
   const cleanupAudio = () => {
+    if (activeSource) {
+      try {
+        activeSource.onended = null;
+        activeSource.stop();
+        activeSource.disconnect();
+      } catch {
+        // ignore already-stopped source
+      }
+      activeSource = null;
+    }
     if (activeAudio) {
       activeAudio.pause();
       activeAudio.currentTime = 0;
@@ -337,11 +366,14 @@ export function speakVibeyText({
   };
 
   const activeAborts = new Set<AbortController>();
-  const pendingObjectUrls = new Set<string>();
 
-  const fetchChunkAudio = async (
-    segment: SpeechSegment
-  ): Promise<{ url: string; cutePitchRate?: number }> => {
+  type ChunkAudioData = {
+    bytes: Uint8Array;
+    mimeType: string;
+    cutePitchRate?: number;
+  };
+
+  const fetchChunkAudioOnce = async (segment: SpeechSegment): Promise<ChunkAudioData> => {
     const controller = new AbortController();
     activeAborts.add(controller);
     const timeoutId = window.setTimeout(() => controller.abort(), 14000);
@@ -365,17 +397,25 @@ export function speakVibeyText({
       for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);
       }
-      const blob = new Blob([bytes], { type: data.mimeType || 'audio/mpeg' });
-      const url = URL.createObjectURL(blob);
-      if (cancelled) {
-        URL.revokeObjectURL(url);
-        throw new Error('Cancelled');
-      }
-      pendingObjectUrls.add(url);
-      return { url, cutePitchRate: data.cutePitchRate };
+      return {
+        bytes,
+        mimeType: data.mimeType || 'audio/mpeg',
+        cutePitchRate: data.cutePitchRate,
+      };
     } finally {
       window.clearTimeout(timeoutId);
       activeAborts.delete(controller);
+    }
+  };
+
+  const fetchChunkAudio = async (segment: SpeechSegment): Promise<ChunkAudioData> => {
+    try {
+      return await fetchChunkAudioOnce(segment);
+    } catch (err) {
+      if (cancelled) throw err;
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+      if (cancelled) throw err;
+      return await fetchChunkAudioOnce(segment);
     }
   };
 
@@ -388,10 +428,8 @@ export function speakVibeyText({
 
     onStart?.();
 
-    const chunkPromises = new Map<number, Promise<{ url: string; cutePitchRate?: number }>>();
-    const ensureChunk = (
-      idx: number
-    ): Promise<{ url: string; cutePitchRate?: number }> | null => {
+    const chunkPromises = new Map<number, Promise<ChunkAudioData>>();
+    const ensureChunk = (idx: number): Promise<ChunkAudioData> | null => {
       if (idx >= segments.length || cancelled) return null;
       let existing = chunkPromises.get(idx);
       if (!existing) {
@@ -409,7 +447,7 @@ export function speakVibeyText({
         return;
       }
 
-      let chunkAudio: { url: string; cutePitchRate?: number };
+      let chunkAudio: ChunkAudioData;
       try {
         const promise = ensureChunk(idx);
         if (!promise) return;
@@ -426,28 +464,14 @@ export function speakVibeyText({
         return;
       }
 
-      const { url: objectUrl, cutePitchRate } = chunkAudio;
-
-      if (cancelled) {
-        URL.revokeObjectURL(objectUrl);
-        pendingObjectUrls.delete(objectUrl);
-        return;
-      }
+      if (cancelled) return;
 
       // Pre-fetch next segment in parallel while current segment plays
       if (idx + 1 < segments.length) {
         void ensureChunk(idx + 1)?.catch(() => {});
       }
 
-      pendingObjectUrls.delete(objectUrl);
-      activeObjectUrl = objectUrl;
-      const audio = new Audio(objectUrl);
-      if (cutePitchRate && cutePitchRate > 1) {
-        audio.preservesPitch = false;
-        (audio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = false;
-        audio.playbackRate = cutePitchRate;
-      }
-      activeAudio = audio;
+      const { bytes, mimeType, cutePitchRate } = chunkAudio;
 
       if (cadenceTimer === null) {
         cadenceTimer = window.setInterval(() => {
@@ -459,6 +483,7 @@ export function speakVibeyText({
       const advance = () => {
         if (advanced) return;
         advanced = true;
+        activeSource = null;
         revokeObjectUrl();
         if (cancelled) return;
         if (idx + 1 < segments.length) {
@@ -468,6 +493,45 @@ export function speakVibeyText({
           onEnd?.();
         }
       };
+
+      // Prefer unlocked Web Audio API so iOS/mobile browsers play reliably after async fetch
+      const ctx = getAudioContext();
+      if (ctx) {
+        try {
+          if (ctx.state === 'suspended') {
+            await ctx.resume().catch(() => {});
+          }
+          if (ctx.state === 'running' && !cancelled) {
+            const decoded = await ctx.decodeAudioData(bytes.slice().buffer);
+            if (cancelled) return;
+            const source = ctx.createBufferSource();
+            source.buffer = decoded;
+            if (cutePitchRate && cutePitchRate > 1) {
+              source.playbackRate.value = cutePitchRate;
+            }
+            source.connect(ctx.destination);
+            activeSource = source;
+            source.onended = advance;
+            source.start(0);
+            return;
+          }
+        } catch {
+          // Fall back to HTMLAudioElement if decodeAudioData is unsupported
+        }
+      }
+
+      if (cancelled) return;
+
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mimeType });
+      const objectUrl = URL.createObjectURL(blob);
+      activeObjectUrl = objectUrl;
+      const audio = new Audio(objectUrl);
+      if (cutePitchRate && cutePitchRate > 1) {
+        audio.preservesPitch = false;
+        (audio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = false;
+        audio.playbackRate = cutePitchRate;
+      }
+      activeAudio = audio;
 
       audio.onended = advance;
       audio.onerror = () => {
@@ -530,10 +594,6 @@ export function speakVibeyText({
       ctrl.abort();
     }
     activeAborts.clear();
-    for (const url of pendingObjectUrls) {
-      URL.revokeObjectURL(url);
-    }
-    pendingObjectUrls.clear();
     cleanupAudio();
     cleanupTimers();
     cancelSpeech();

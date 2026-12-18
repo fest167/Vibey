@@ -285,6 +285,7 @@ async function synthesizeWithEdgeTts(
     };
   };
 
+  const hadCachedClient = edgeTtsClients.has(voiceName);
   try {
     return await runOnce();
   } catch (err) {
@@ -293,6 +294,9 @@ async function synthesizeWithEdgeTts(
     edgeTtsClients.delete(voiceName);
     if (failed) {
       void failed.then((c) => c.close()).catch(() => { });
+    }
+    if (hadCachedClient) {
+      return await runOnce();
     }
     throw err;
   }
@@ -1331,7 +1335,8 @@ const VALID_VIBEY_MOODS = new Set<VibeyMood>([
   'sleeping',
 ]);
 
-async function startServer() {
+/** Creates and configures the Express API app without binding a port. */
+export function createApiApp(): express.Express {
   const app = express();
   app.use(express.json({ limit: '12mb' }));
 
@@ -1873,6 +1878,12 @@ async function startServer() {
     }
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = createApiApp();
+
   const server = http.createServer(app);
   let vite: { middlewares: express.RequestHandler; close: () => Promise<void> } | null = null;
 
@@ -1968,14 +1979,16 @@ async function listenWithFallback(
   throw new Error(`No free port found starting at ${startPort}`);
 }
 
-startServer().catch((err: unknown) => {
-  const code = (err as NodeJS.ErrnoException)?.code;
-  if (code === 'EADDRINUSE') {
-    console.error(
-      `Port ${PORT} is already in use. Stop the existing process or set PORT=<other_port>.`
-    );
-  } else {
-    console.error('Failed to start Vibey server:', err);
-  }
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err: unknown) => {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EADDRINUSE') {
+      console.error(
+        `Port ${PORT} is already in use. Stop the existing process or set PORT=<other_port>.`
+      );
+    } else {
+      console.error('Failed to start Vibey server:', err);
+    }
+    process.exit(1);
+  });
+}

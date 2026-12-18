@@ -16,6 +16,7 @@ import {
   playAmbientNasheedOrBirds,
   playSoftChime,
   speakVibeyText,
+  unlockAudioPlayback,
 } from './utils/speech';
 import { publishHardwareState, subscribeHardwareEvents } from './utils/hardwareBridge';
 import type { ComprehensiveDua } from './data/comprehensiveDuas';
@@ -169,16 +170,28 @@ export default function App() {
     }
   }, [treasuryItems]);
 
-  // Preload browser speech voices
+  // Preload browser speech voices and unlock Web Audio on first user gesture
   useEffect(() => {
+    const onFirstGesture = () => {
+      unlockAudioPlayback();
+    };
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onFirstGesture, { passive: true });
+
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.getVoices();
       const onVoicesChanged = () => window.speechSynthesis.getVoices();
       window.speechSynthesis.addEventListener?.('voiceschanged', onVoicesChanged);
       return () => {
+        window.removeEventListener('pointerdown', onFirstGesture);
+        window.removeEventListener('keydown', onFirstGesture);
         window.speechSynthesis.removeEventListener?.('voiceschanged', onVoicesChanged);
       };
     }
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+    };
   }, []);
 
   // 20-second inactivity sleepy timer
@@ -207,7 +220,7 @@ export default function App() {
       mediaStreamRef.current = null;
     }
     if (micAudioCtxRef.current) {
-      micAudioCtxRef.current.close().catch(() => {});
+      micAudioCtxRef.current.close().catch(() => { });
       micAudioCtxRef.current = null;
     }
     setMicLevel(0);
@@ -754,7 +767,7 @@ export default function App() {
         if (AudioCtx) {
           const audioCtx = new AudioCtx();
           if (audioCtx.state === 'suspended') {
-            audioCtx.resume().catch(() => {});
+            audioCtx.resume().catch(() => { });
           }
           micAudioCtxRef.current = audioCtx;
           const source = audioCtx.createMediaStreamSource(stream);
