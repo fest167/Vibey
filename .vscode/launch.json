@@ -1,0 +1,11 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "npm install && npm run dev",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "node -e \"const{execSync}=require('child_process');execSync('npm install',{stdio:'inherit'});execSync('npm run dev',{stdio:'inherit'});\""
+    }
+  ]
+}

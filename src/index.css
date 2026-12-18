@@ -1,0 +1,335 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: "Nunito", "Noto Sans Malayalam", system-ui, -apple-system, sans-serif;
+    --vibey-cream: #fff7ee;
+    --vibey-peach: #ffe3cb;
+    --vibey-apricot: #f9b88c;
+    --vibey-brown: #5c3a24;
+    --vibey-brown-soft: #855c42;
+    --vibey-glow: #ffd84d;
+    --vibey-glow-deep: #f59e0b;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    color: var(--vibey-brown);
+    background-color: var(--vibey-cream);
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
+  }
+}
+
+/* Warm cozy Pixar-inspired background mesh */
+.vibey-bg {
+  background:
+    radial-gradient(circle at 50% 24%, rgba(255, 224, 184, 0.72) 0%, rgba(255, 247, 238, 0) 58%),
+    radial-gradient(circle at 85% 82%, rgba(250, 204, 150, 0.35) 0%, transparent 50%),
+    linear-gradient(168deg, #fff9f2 0%, #ffe9d5 52%, #f5d8be 100%);
+}
+
+/* Subtle bottom feather mask for bust expression crops */
+.vibey-bust-mask {
+  -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+}
+
+/* Vibey State Animations (compositor-only: transform & opacity) */
+@keyframes vibey-breathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) scale(1.022, 0.988);
+  }
+}
+
+@keyframes vibey-listen {
+  0%, 100% {
+    transform: translate3d(0, -4px, 0) scale(1.045) rotate(-1deg);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0) scale(1.06) rotate(1deg);
+  }
+}
+
+@keyframes vibey-think {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-3.5deg) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -2px, 0) rotate(3.5deg) scale(1.015);
+  }
+}
+
+@keyframes vibey-talk-bounce {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  30% {
+    transform: translate3d(0, -10px, 0) scale(0.97, 1.04);
+  }
+  65% {
+    transform: translate3d(0, 2px, 0) scale(1.03, 0.97);
+  }
+}
+
+@keyframes vibey-happy-jump {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  20% {
+    transform: translate3d(0, 6px, 0) scale(1.08, 0.9);
+  }
+  50% {
+    transform: translate3d(0, -22px, 0) scale(0.96, 1.07);
+  }
+  75% {
+    transform: translate3d(0, 2px, 0) scale(1.04, 0.96);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+@keyframes vibey-poke-squish {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+  22% {
+    transform: translate3d(0, 6px, 0) scale(1.12, 0.88) rotate(-3deg);
+  }
+  52% {
+    transform: translate3d(0, -12px, 0) scale(0.93, 1.08) rotate(3deg);
+  }
+  78% {
+    transform: translate3d(0, 2px, 0) scale(1.03, 0.97) rotate(-1deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes vibey-sleep-breathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  50% {
+    transform: translate3d(0, 2px, 0) scale(1.02, 0.985);
+  }
+}
+
+@keyframes antenna-pulse-soft {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scale(1.14);
+  }
+}
+
+@keyframes antenna-pulse-bright {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1.05);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.32);
+  }
+}
+
+@keyframes antenna-blink-alt {
+  0%, 45% {
+    opacity: 0.95;
+    transform: scale(1.22);
+  }
+  55%, 100% {
+    opacity: 0.18;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes zzz-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.7) rotate(-6deg);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  80% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(18px, -42px, 0) scale(1.18) rotate(8deg);
+  }
+}
+
+@keyframes sparkle-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.15) rotate(22deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.5) translate3d(0, -18px, 0) rotate(45deg);
+  }
+}
+
+@keyframes mic-ripple {
+  0% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.78);
+  }
+}
+
+@keyframes thinking-dot {
+  0%, 80%, 100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.15);
+  }
+}
+
+.anim-vibey-idle {
+  animation: vibey-breathe 3.8s ease-in-out infinite;
+}
+
+.anim-vibey-listening {
+  animation: vibey-listen 1.5s ease-in-out infinite;
+}
+
+.anim-vibey-thinking {
+  animation: vibey-think 1.7s ease-in-out infinite;
+}
+
+.anim-vibey-talking {
+  animation: vibey-talk-bounce 0.42s ease-in-out infinite;
+}
+
+.anim-vibey-happy {
+  animation: vibey-happy-jump 0.85s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.anim-vibey-poked {
+  animation: vibey-poke-squish 0.58s cubic-bezier(0.16, 1, 0.3, 1) 1;
+}
+
+.anim-vibey-sleepy {
+  animation: vibey-sleep-breathe 4.4s ease-in-out infinite;
+}
+
+.anim-antenna-soft {
+  animation: antenna-pulse-soft 3s ease-in-out infinite;
+}
+
+.anim-antenna-bright {
+  animation: antenna-pulse-bright 1.1s ease-in-out infinite;
+}
+
+.anim-antenna-alt-a {
+  animation: antenna-blink-alt 0.9s ease-in-out infinite;
+}
+
+.anim-antenna-alt-b {
+  animation: antenna-blink-alt 0.9s ease-in-out infinite 0.45s;
+}
+
+.anim-zzz-1 {
+  animation: zzz-float 2.8s ease-out infinite;
+}
+
+.anim-zzz-2 {
+  animation: zzz-float 2.8s ease-out infinite 0.9s;
+}
+
+.anim-zzz-3 {
+  animation: zzz-float 2.8s ease-out infinite 1.8s;
+}
+
+.anim-sparkle {
+  animation: sparkle-pop 1.15s ease-out infinite;
+}
+
+.anim-mic-ripple-1 {
+  animation: mic-ripple 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.anim-mic-ripple-2 {
+  animation: mic-ripple 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite 0.75s;
+}
+
+.anim-think-dot-1 {
+  animation: thinking-dot 1.1s ease-in-out infinite;
+}
+.anim-think-dot-2 {
+  animation: thinking-dot 1.1s ease-in-out infinite 0.2s;
+}
+.anim-think-dot-3 {
+  animation: thinking-dot 1.1s ease-in-out infinite 0.4s;
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  .anim-vibey-idle,
+  .anim-vibey-listening,
+  .anim-vibey-thinking,
+  .anim-vibey-talking,
+  .anim-vibey-happy,
+  .anim-vibey-poked,
+  .anim-vibey-sleepy,
+  .anim-antenna-soft,
+  .anim-antenna-bright,
+  .anim-antenna-alt-a,
+  .anim-antenna-alt-b,
+  .anim-zzz-1,
+  .anim-zzz-2,
+  .anim-zzz-3,
+  .anim-sparkle,
+  .anim-mic-ripple-1,
+  .anim-mic-ripple-2 {
+    animation: none !important;
+  }
+}
+
+/* Subtle custom scrollbar for chat drawers & desktop history */
+.vibey-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.vibey-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.vibey-scroll::-webkit-scrollbar-thumb {
+  background: rgba(133, 92, 66, 0.22);
+  border-radius: 9999px;
+}
+.vibey-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(133, 92, 66, 0.38);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
