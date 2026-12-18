@@ -14,7 +14,7 @@ import type {
   VibeyState,
 } from './src/types.ts';
 import { computeHardwareActuatorState } from './src/utils/hardwareProtocol.ts';
-import { buildDuaKnowledgePrompt } from './src/data/comprehensiveDuas.ts';
+import { buildDuaKnowledgePrompt, COMPREHENSIVE_DUAS } from './src/data/comprehensiveDuas.ts';
 import {
   normalizeMalayalamForTts,
   splitSpeechSegments,
@@ -35,6 +35,7 @@ function getOpenRouterKey(): string | undefined {
     process.env.open_router ||
     process.env.OPEN_ROUTER ||
     process.env.OPENROUTER_API_KEY ||
+    process.env.OPENROUTER_KEY ||
     process.env.open_router_api_key
   );
 }
@@ -82,9 +83,19 @@ function getOpenAiKey(): string | undefined {
   );
 }
 
-const geminiFallbackAi = process.env.GEMINI_API_KEY
+function getGeminiKey(): string | undefined {
+  return (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY
+  );
+}
+
+const geminiKey = getGeminiKey();
+
+const geminiFallbackAi = geminiKey
   ? new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
+    apiKey: geminiKey,
     httpOptions: {
       headers: { 'User-Agent': 'aistudio-build' },
       timeout: 20000,
@@ -92,9 +103,9 @@ const geminiFallbackAi = process.env.GEMINI_API_KEY
   })
   : null;
 
-const geminiAudioAi = process.env.GEMINI_API_KEY
+const geminiAudioAi = geminiKey
   ? new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
+    apiKey: geminiKey,
     apiVersion: 'v1beta',
     httpOptions: {
       headers: { 'User-Agent': 'aistudio-build' },
@@ -1207,6 +1218,128 @@ async function transcribeSpeechAudio(
   return { text, detectedLanguage: lang };
 }
 
+function getBuiltInDailyReminder(lang: 'en' | 'ml', today: string): DailyReminderCacheEntry {
+  const enPool: Array<Omit<DailyReminderCacheEntry, 'date' | 'language'>> = [
+    {
+      title: 'Gratitude Opens Blessings',
+      reminder: 'Say Alhamdulillah for the quiet blessings around you today. A grateful heart always finds peace.',
+      arabicOrPhrase: 'Alhamdulillah',
+      topic: 'gratitude',
+    },
+    {
+      title: 'Kindness Is Charity',
+      reminder: 'A gentle smile and a kind word to your family or friend can brighten someone’s whole day.',
+      arabicOrPhrase: 'SubhanAllah',
+      topic: 'kindness',
+    },
+    {
+      title: 'Strength Through Dua',
+      reminder: 'Whenever a task feels big, start with Bismillah and ask Allah for ease and barakah.',
+      arabicOrPhrase: 'Bismillah',
+      topic: 'dua',
+    },
+    {
+      title: 'Patience & Trust',
+      reminder: 'Every small step done with sincerity and patience is loved by Allah.',
+      arabicOrPhrase: 'HasbunAllahu wa ni’mal Wakeel',
+      topic: 'dua',
+    },
+  ];
+  const mlPool: Array<Omit<DailyReminderCacheEntry, 'date' | 'language'>> = [
+    {
+      title: 'നന്ദിയുള്ള ഹൃദയം',
+      reminder: 'ഇന്ന് നമുക്ക് ലഭിച്ച ചെറിയ അനുഗ്രഹങ്ങൾക്കും അൽഹംദുലില്ലാഹ് പറയാം. നന്ദിയുള്ള മനസ്സിന് എപ്പോഴും സമാധാനമുണ്ടാകും.',
+      arabicOrPhrase: 'അൽഹംദുലില്ലാഹ്',
+      topic: 'gratitude',
+    },
+    {
+      title: 'നല്ല വാക്കും സദഖയാണ്',
+      reminder: 'പുഞ്ചിരിയോടെയും സ്നേഹത്തോടെയും സംസാരിക്കുന്നത് മറ്റുള്ളവരുടെ ഹൃദയത്തിന് വലിയ സന്തോഷം നൽകും.',
+      arabicOrPhrase: 'സുബ്ഹാനല്ലാഹ്',
+      topic: 'kindness',
+    },
+    {
+      title: 'ബിസ്മില്ലാഹ് പറഞ്ഞ് തുടങ്ങാം',
+      reminder: 'ഏത് നല്ല കാര്യവും ബിസ്മില്ലാഹ് പറഞ്ഞ് തുടങ്ങുമ്പോൾ അല്ലാഹുവിന്റെ അനുഗ്രഹവും എളുപ്പവും ഉണ്ടാകും.',
+      arabicOrPhrase: 'ബിസ്മില്ലാഹ്',
+      topic: 'dua',
+    },
+    {
+      title: 'ക്ഷമയും പ്രാർത്ഥനയും',
+      reminder: 'പ്രയാസങ്ങളിലും സന്തോഷത്തിലും അല്ലാഹുവിനെ ഓർത്ത് പ്രാർത്ഥിക്കുന്നത് മനസ്സിന് ശക്തി നൽകും.',
+      arabicOrPhrase: 'അല്ലാഹു അക്ബർ',
+      topic: 'dua',
+    },
+  ];
+  const pool = lang === 'ml' ? mlPool : enPool;
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+  return { date: today, language: lang, ...picked };
+}
+
+function getLocalFallbackChatReply(
+  message: string,
+  uiLanguage: Language
+): { reply: string; mood: VibeyMood; detectedLanguage: Language } {
+  const lower = message.toLowerCase();
+
+  if (/(who.*(made|created|developed|built)|developer|ആരാണ്.*(നിർമ്മിച്ച|ഉണ്ടാക്കിയ))/i.test(lower)) {
+    return {
+      reply:
+        uiLanguage === 'ml'
+          ? 'എന്നെ നിർമ്മിച്ചത് sir. muhammed fizan ആണ്!'
+          : 'I was developed by sir. muhammed fizan!',
+      mood: 'happy',
+      detectedLanguage: uiLanguage,
+    };
+  }
+
+  if (/(salam|assalam|hello|hi\b|hey|how can i help|നമസ്കാരം|ഹായ്|അസ്സലാമു)/i.test(lower)) {
+    return {
+      reply:
+        uiLanguage === 'ml'
+          ? 'വഅലൈക്കുമുസ്സലാം കൂട്ടുകാരാ! ഞാൻ vibey ആണ്. ഒരു ദുആയോ കഥയോ പ്രചോദനമോ വേണമെങ്കിൽ എന്നോട് ചോദിക്കൂ!'
+          : 'Wa alaikum assalam, friend! I am Vibey, and I am here to help you with duas, stories, and kind reminders!',
+      mood: 'happy',
+      detectedLanguage: uiLanguage,
+    };
+  }
+
+  if (/(dua|prayer|rabbi|rabbana|ദുആ|പ്രാർത്ഥന)/i.test(lower)) {
+    const dua =
+      COMPREHENSIVE_DUAS.find((d) =>
+        d.tags.some((t) => lower.includes(t))
+      ) || COMPREHENSIVE_DUAS[Math.floor(Math.random() * COMPREHENSIVE_DUAS.length)];
+    return {
+      reply:
+        uiLanguage === 'ml'
+          ? `${dua.titleMl}: ${dua.arabic} — അർത്ഥം: ${dua.meaningMl}`
+          : `${dua.titleEn}: ${dua.arabic} — Meaning: ${dua.meaningEn}`,
+      mood: 'reading',
+      detectedLanguage: uiLanguage,
+    };
+  }
+
+  if (/(story|കഥ)/i.test(lower)) {
+    return {
+      reply:
+        uiLanguage === 'ml'
+          ? 'ഒരിക്കൽ ഒരു ചെറിയ ഉറുമ്പ് വലിയൊരു ധാന്യമണി കൊണ്ടുപോകുന്നത് കണ്ട് ഒരാൾ പഠിച്ചു: ക്ഷമയോടും ബിസ്മില്ലാഹ് പറഞ്ഞും ശ്രമിച്ചാൽ അല്ലാഹു എളുപ്പമാക്കിത്തരും!'
+          : 'Once, a small act of kindness—giving water to a thirsty creature—earned Allah’s immense mercy. Even tiny good deeds matter!',
+      mood: 'reading',
+      detectedLanguage: uiLanguage,
+    };
+  }
+
+  return {
+    reply:
+      uiLanguage === 'ml'
+        ? 'ഹീഹീ! ഞാൻ കേൾക്കുന്നുണ്ട് കൂട്ടുകാരാ. പൂർണ്ണമായ എ.ഐ. സംഭാഷണത്തിനായി Vercel-ൽ open_router അല്ലെങ്കിൽ GEMINI_API_KEY ചേർക്കേണ്ടതുണ്ട്; ഇപ്പോൾ ദുആകളും കഥകളും ചോദിക്കാം!'
+        : 'Hehe! I hear you, friend! Add open_router or GEMINI_API_KEY in Vercel Environment Variables for full AI chat—meanwhile you can ask me for a dua or a short story!',
+    mood: 'smile',
+    detectedLanguage: uiLanguage,
+  };
+}
+
 async function runChatCompletion(params: {
   message: string;
   language: Language;
@@ -1217,14 +1350,7 @@ async function runChatCompletion(params: {
   const { message, language: uiLanguage, kidsMode, history } = params;
 
   if (!openRouterKey && !geminiFallbackAi) {
-    throw Object.assign(
-      new Error(
-        uiLanguage === 'ml'
-          ? 'എ.ഐ. സേവനം ഇപ്പോൾ സജ്ജമായിട്ടില്ല.'
-          : 'open_router API key is not configured in Secrets.'
-      ),
-      { status: 500 }
-    );
+    return getLocalFallbackChatReply(message, uiLanguage);
   }
 
   const systemInstruction = [
@@ -1861,13 +1987,10 @@ export function createApiApp(): express.Express {
     }
 
     const openRouterKey = getOpenRouterKey();
-    if (!openRouterKey) {
-      res.status(500).json({
-        error:
-          lang === 'ml'
-            ? 'എ.ഐ. സേവനം ഇപ്പോൾ സജ്ജമായിട്ടില്ല.'
-            : 'open_router API key is not configured in Secrets.',
-      });
+    if (!openRouterKey && !geminiFallbackAi) {
+      const entry = getBuiltInDailyReminder(lang, today);
+      reminderCache.set(cacheKey, entry);
+      res.json(entry);
       return;
     }
 
@@ -1895,17 +2018,22 @@ export function createApiApp(): express.Express {
         isPureLanguageText(String(obj.arabicOrPhrase || ''), lang, false);
 
       let parsed: Record<string, unknown>;
-      try {
-        const rawText = await callOpenRouter(openRouterKey, BASE_VIBEY_PROMPT, [
-          { role: 'user', content: prompt },
-        ]);
-        parsed = JSON.parse(extractJsonObject(rawText));
-        if (!isValidReminder(parsed) && geminiFallbackAi) {
+      if (openRouterKey) {
+        try {
+          const rawText = await callOpenRouter(openRouterKey, BASE_VIBEY_PROMPT, [
+            { role: 'user', content: prompt },
+          ]);
+          parsed = JSON.parse(extractJsonObject(rawText));
+          if (!isValidReminder(parsed) && geminiFallbackAi) {
+            const fallbackRaw = await callGeminiFallback(BASE_VIBEY_PROMPT, prompt, reminderSchema);
+            parsed = JSON.parse(extractJsonObject(fallbackRaw));
+          }
+        } catch (orErr) {
+          if (!geminiFallbackAi) throw orErr;
           const fallbackRaw = await callGeminiFallback(BASE_VIBEY_PROMPT, prompt, reminderSchema);
           parsed = JSON.parse(extractJsonObject(fallbackRaw));
         }
-      } catch (orErr) {
-        if (!geminiFallbackAi) throw orErr;
+      } else {
         const fallbackRaw = await callGeminiFallback(BASE_VIBEY_PROMPT, prompt, reminderSchema);
         parsed = JSON.parse(extractJsonObject(fallbackRaw));
       }
@@ -1929,20 +2057,10 @@ export function createApiApp(): express.Express {
       reminderCache.set(cacheKey, entry);
       res.json(entry);
     } catch (err: unknown) {
-      console.error('Error in /api/daily-reminder:', err);
-      const status =
-        typeof err === 'object' && err !== null && 'status' in err
-          ? Number((err as { status?: number }).status)
-          : 500;
-      const message =
-        status === 429
-          ? lang === 'ml'
-            ? 'ഇപ്പോൾ പരിധി കഴിഞ്ഞു. ദയവായി അല്പസമയത്തിന് ശേഷം വീണ്ടും ശ്രമിക്കൂ.'
-            : 'AI quota reached for now. Please try again in a moment.'
-          : lang === 'ml'
-            ? 'ഇന്നത്തെ സന്ദേശം ഇപ്പോൾ ലഭ്യമല്ല.'
-            : 'Could not fetch daily reminder right now.';
-      res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
+      console.error('Error in /api/daily-reminder, using built-in fallback:', err);
+      const fallbackEntry = getBuiltInDailyReminder(lang, today);
+      reminderCache.set(cacheKey, fallbackEntry);
+      res.json(fallbackEntry);
     }
   });
 
