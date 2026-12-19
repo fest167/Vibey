@@ -1,21 +1,178 @@
 import type { Language, VibeyMood } from '../types';
 import { SUGGESTION_CHIPS } from '../constants';
+import { COMPREHENSIVE_DUAS } from '../data/comprehensiveDuas';
 
-const replies: Record<Language, Array<{ text: string; mood: VibeyMood }>> = {
+type PresetReply = { text: string; mood: VibeyMood };
+
+function createShuffledDeck<T>(items: T[]): () => T {
+  let pool: T[] = [];
+  let lastPicked: T | undefined;
+
+  return () => {
+    if (pool.length === 0) {
+      pool = [...items];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      if (pool.length > 1 && pool[pool.length - 1] === lastPicked) {
+        [pool[0], pool[pool.length - 1]] = [pool[pool.length - 1], pool[0]];
+      }
+    }
+    const next = pool.pop()!;
+    lastPicked = next;
+    return next;
+  };
+}
+
+const STORY_POOL: Record<Language, PresetReply[]> = {
   en: [
-    { text: '', mood: 'happy' },
-    { text: 'A woodcutter dropped his axe into a river. A mysterious helper offered him a golden axe, then a silver one, but he refused both because neither was his. When his own iron axe was found, he accepted it. His honesty was rewarded. What would you have done?', mood: 'reading' },
-    { text: 'A short dua for learning is: \u{631}\u{64e}\u{628}\u{650}\u{651} \u{632}\u{650}\u{62f}\u{652}\u{646}\u{650}\u{64a} \u{639}\u{650}\u{644}\u{652}\u{645}\u{64b}\u{627} \u{2014} Rabbi zidn\u{12b} \u{2bf}ilm\u{101}. It means, \u{201c}My Lord, increase me in knowledge.\u{201d} (Qur\u{2019}an 20:114)', mood: 'reading' },
-    { text: 'Take one small good step today. The Qur\u{2019}an teaches that Allah does not allow the reward of those who do good to be lost (Qur\u{2019}an 9:120). Keep learning, be kind to yourself, and ask for help when you need it.', mood: 'smile' },
-    { text: 'Before sleep, you can say: \u{628}\u{650}\u{627}\u{633}\u{652}\u{645}\u{650}\u{643}\u{64e} \u{627}\u{644}\u{644}\u{64e}\u{651}\u{647}\u{64f}\u{645}\u{64e}\u{651} \u{623}\u{64e}\u{645}\u{64f}\u{648}\u{62a}\u{64f} \u{648}\u{64e}\u{623}\u{64e}\u{62d}\u{652}\u{64a}\u{64e}\u{627} \u{2014} Bismika All\u{101}humma am\u{16b}tu wa a\u{1e25}y\u{101}. \u{201c}In Your name, O Allah, I die and I live.\u{201d} (Sahih al-Bukhari 6324)', mood: 'reading' },
+    {
+      text: 'A woodcutter dropped his axe into a river. A helper offered him a golden axe, then a silver one, but he refused both because neither was his. When his own iron axe was found, he accepted it—and his honesty was rewarded!',
+      mood: 'reading',
+    },
+    {
+      text: 'One hot day, a traveler saw a thirsty creature by a well and used his shoe to bring it water. For that sincere act of mercy, Allah forgave him. Even a small kindness can be huge in Allah’s sight!',
+      mood: 'reading',
+    },
+    {
+      text: 'Once, Prophet Sulaiman (peace be upon him) smiled when he heard a tiny ant warning its colony to step aside safely. He thanked Allah for teaching him gratitude and gentleness toward even the smallest creatures.',
+      mood: 'reading',
+    },
+    {
+      text: 'A boy shared half of his only date with a hungry neighbor. Later that evening, his family received a whole basket of fresh dates! Sharing with a warm heart always brings barakah.',
+      mood: 'reading',
+    },
+    {
+      text: 'Two friends disagreed, and one chose to stay calm and smile instead of arguing back. Soon both laughed and made peace—reminding us that a gentle word softens every heart.',
+      mood: 'reading',
+    },
+    {
+      text: 'A little girl picked up a sharp stone from the footpath so no one would trip. The Prophet (peace be upon him) taught that removing harm from the road is a branch of faith and charity!',
+      mood: 'reading',
+    },
   ],
   ml: [
-    { text: '', mood: 'happy' },
-    { text: '\u{d12}\u{d30}\u{d41} \u{d35}\u{d3f}\u{d31}\u{d15}\u{d41}\u{d35}\u{d46}\u{d1f}\u{d4d}\u{d1f}\u{d41}\u{d15}\u{d3e}\u{d30}\u{d28}\u{d4d}\u{d31}\u{d46} \u{d2e}\u{d34}\u{d41} \u{d2a}\u{d41}\u{d34}\u{d2f}\u{d3f}\u{d7d} \u{d35}\u{d40}\u{d23}\u{d41}. \u{d12}\u{d30}\u{d3e}\u{d7e} \u{d38}\u{d4d}\u{d35}\u{d7c}\u{d23}\u{d2e}\u{d34}\u{d41} \u{d15}\u{d3e}\u{d1f}\u{d4d}\u{d1f}\u{d3f}\u{d2f}\u{d2a}\u{d4d}\u{d2a}\u{d4b}\u{d7e} \u{d05}\u{d24}\u{d4d} \u{d24}\u{d28}\u{d4d}\u{d31}\u{d47}\u{d24}\u{d32}\u{d4d}\u{d32}\u{d46}\u{d28}\u{d4d}\u{d28}\u{d4d} \u{d2a}\u{d31}\u{d1e}\u{d4d}\u{d1e}\u{d4d} \u{d05}\u{d35}\u{d7b} \u{d28}\u{d3f}\u{d30}\u{d38}\u{d3f}\u{d1a}\u{d4d}\u{d1a}\u{d41}. \u{d35}\u{d46}\u{d33}\u{d4d}\u{d33}\u{d3f}\u{d2e}\u{d34}\u{d41}\u{d35}\u{d41}\u{d02} \u{d28}\u{d3f}\u{d30}\u{d38}\u{d3f}\u{d1a}\u{d4d}\u{d1a}\u{d41}. \u{d12}\u{d1f}\u{d41}\u{d35}\u{d3f}\u{d7d} \u{d38}\u{d4d}\u{d35}\u{d28}\u{d4d}\u{d24}\u{d02} \u{d07}\u{d30}\u{d41}\u{d2e}\u{d4d}\u{d2a}\u{d4d} \u{d2e}\u{d34}\u{d41} \u{d15}\u{d3f}\u{d1f}\u{d4d}\u{d1f}\u{d3f}\u{d2f}\u{d2a}\u{d4d}\u{d2a}\u{d4b}\u{d7e} \u{d38}\u{d28}\u{d4d}\u{d24}\u{d4b}\u{d37}\u{d24}\u{d4d}\u{d24}\u{d4b}\u{d1f}\u{d46} \u{d38}\u{d4d}\u{d35}\u{d40}\u{d15}\u{d30}\u{d3f}\u{d1a}\u{d4d}\u{d1a}\u{d41}. \u{d05}\u{d35}\u{d28}\u{d4d}\u{d31}\u{d46} \u{d38}\u{d24}\u{d4d}\u{d2f}\u{d38}\u{d28}\u{d4d}\u{d27}\u{d24}\u{d2f}\u{d4d}\u{d15}\u{d4d}\u{d15}\u{d4d} \u{d2a}\u{d4d}\u{d30}\u{d24}\u{d3f}\u{d2b}\u{d32}\u{d02} \u{d32}\u{d2d}\u{d3f}\u{d1a}\u{d4d}\u{d1a}\u{d41}. \u{d28}\u{d40}\u{d2f}\u{d3e}\u{d2f}\u{d3f}\u{d30}\u{d41}\u{d28}\u{d4d}\u{d28}\u{d46}\u{d19}\u{d4d}\u{d15}\u{d3f}\u{d7d} \u{d0e}\u{d28}\u{d4d}\u{d24}\u{d41} \u{d1a}\u{d46}\u{d2f}\u{d4d}\u{d2f}\u{d41}\u{d2e}\u{d3e}\u{d2f}\u{d3f}\u{d30}\u{d41}\u{d28}\u{d4d}\u{d28}\u{d41}?', mood: 'reading' },
-    { text: '\u{d2a}\u{d20}\u{d28}\u{d24}\u{d4d}\u{d24}\u{d3f}\u{d28}\u{d41}\u{d33}\u{d4d}\u{d33} \u{d1a}\u{d46}\u{d31}\u{d3f}\u{d2f} \u{d26}\u{d41}\u{d06}: \u{631}\u{64e}\u{628}\u{650}\u{651} \u{632}\u{650}\u{62f}\u{652}\u{646}\u{650}\u{64a} \u{639}\u{650}\u{644}\u{652}\u{645}\u{64b}\u{627} \u{2014} \u{d31}\u{d2c}\u{d4d}\u{d2c}\u{d3f} \u{d38}\u{d3f}\u{d26}\u{d4d}\u{d28}\u{d40} \u{d07}\u{d7d}\u{d2e}\u{d3e}. \u{d05}\u{d7c}\u{d24}\u{d4d}\u{d25}\u{d02}: \u{201c}\u{d0e}\u{d28}\u{d4d}\u{d31}\u{d46} \u{d30}\u{d15}\u{d4d}\u{d37}\u{d3f}\u{d24}\u{d3e}\u{d35}\u{d47}, \u{d0e}\u{d28}\u{d3f}\u{d15}\u{d4d}\u{d15}\u{d4d} \u{d05}\u{d31}\u{d3f}\u{d35}\u{d4d} \u{d35}\u{d7c}\u{d27}\u{d3f}\u{d2a}\u{d4d}\u{d2a}\u{d3f}\u{d15}\u{d4d}\u{d15}\u{d47}\u{d23}\u{d2e}\u{d47}.\u{201d} (\u{d16}\u{d41}\u{d7c}\u{d06}\u{d7b} 20:114)', mood: 'reading' },
-    { text: '\u{d07}\u{d28}\u{d4d}\u{d28}\u{d4d} \u{d12}\u{d30}\u{d41} \u{d1a}\u{d46}\u{d31}\u{d3f}\u{d2f} \u{d28}\u{d32}\u{d4d}\u{d32} \u{d15}\u{d3e}\u{d30}\u{d4d}\u{d2f}\u{d02} \u{d1a}\u{d46}\u{d2f}\u{d4d}\u{d2f}\u{d42}. \u{d28}\u{d28}\u{d4d}\u{d2e} \u{d1a}\u{d46}\u{d2f}\u{d4d}\u{d2f}\u{d41}\u{d28}\u{d4d}\u{d28}\u{d35}\u{d30}\u{d41}\u{d1f}\u{d46} \u{d2a}\u{d4d}\u{d30}\u{d24}\u{d3f}\u{d2b}\u{d32}\u{d02} \u{d05}\u{d32}\u{d4d}\u{d32}\u{d3e}\u{d39}\u{d41} \u{d28}\u{d37}\u{d4d}\u{d1f}\u{d2a}\u{d4d}\u{d2a}\u{d46}\u{d1f}\u{d41}\u{d24}\u{d4d}\u{d24}\u{d41}\u{d15}\u{d2f}\u{d3f}\u{d32}\u{d4d}\u{d32}\u{d46}\u{d28}\u{d4d}\u{d28}\u{d4d} \u{d16}\u{d41}\u{d7c}\u{d06}\u{d7b} \u{d2a}\u{d20}\u{d3f}\u{d2a}\u{d4d}\u{d2a}\u{d3f}\u{d15}\u{d4d}\u{d15}\u{d41}\u{d28}\u{d4d}\u{d28}\u{d41} (9:120). \u{d2a}\u{d20}\u{d28}\u{d02} \u{d24}\u{d41}\u{d1f}\u{d30}\u{d42}, \u{d38}\u{d4d}\u{d35}\u{d2f}\u{d02} \u{d15}\u{d30}\u{d41}\u{d23} \u{d15}\u{d3e}\u{d23}\u{d3f}\u{d15}\u{d4d}\u{d15}\u{d42}, \u{d06}\u{d35}\u{d36}\u{d4d}\u{d2f}\u{d2e}\u{d41}\u{d33}\u{d4d}\u{d33}\u{d2a}\u{d4d}\u{d2a}\u{d4b}\u{d7e} \u{d38}\u{d39}\u{d3e}\u{d2f}\u{d02} \u{d1a}\u{d4b}\u{d26}\u{d3f}\u{d15}\u{d4d}\u{d15}\u{d42}.', mood: 'smile' },
-    { text: '\u{d09}\u{d31}\u{d19}\u{d4d}\u{d19}\u{d41}\u{d28}\u{d4d}\u{d28}\u{d24}\u{d3f}\u{d28}\u{d4d} \u{d2e}\u{d41}\u{d2e}\u{d4d}\u{d2a}\u{d4d} \u{d1a}\u{d4a}\u{d32}\u{d4d}\u{d32}\u{d3e}\u{d35}\u{d41}\u{d28}\u{d4d}\u{d28} \u{d26}\u{d41}\u{d06}: \u{628}\u{650}\u{627}\u{633}\u{652}\u{645}\u{650}\u{643}\u{64e} \u{627}\u{644}\u{644}\u{64e}\u{651}\u{647}\u{64f}\u{645}\u{64e}\u{651} \u{623}\u{64e}\u{645}\u{64f}\u{648}\u{62a}\u{64f} \u{648}\u{64e}\u{623}\u{64e}\u{62d}\u{652}\u{64a}\u{64e}\u{627} \u{2014} \u{d2c}\u{d3f}\u{d38}\u{d4d}\u{d2e}\u{d3f}\u{d15}\u{d32}\u{d4d}\u{d32}\u{d3e}\u{d39}\u{d41}\u{d2e}\u{d4d}\u{d2e} \u{d05}\u{d2e}\u{d42}\u{d24}\u{d41} \u{d35} \u{d05}\u{d39}\u{d4d}\u{200c}\u{d2f}\u{d3e}. \u{d05}\u{d7c}\u{d24}\u{d4d}\u{d25}\u{d02}: \u{201c}\u{d05}\u{d32}\u{d4d}\u{d32}\u{d3e}\u{d39}\u{d41}\u{d35}\u{d47}, \u{d28}\u{d3f}\u{d28}\u{d4d}\u{d31}\u{d46} \u{d28}\u{d3e}\u{d2e}\u{d24}\u{d4d}\u{d24}\u{d3f}\u{d7d} \u{d1e}\u{d3e}\u{d7b} \u{d2e}\u{d30}\u{d3f}\u{d15}\u{d4d}\u{d15}\u{d41}\u{d15}\u{d2f}\u{d41}\u{d02} \u{d1c}\u{d40}\u{d35}\u{d3f}\u{d15}\u{d4d}\u{d15}\u{d41}\u{d15}\u{d2f}\u{d41}\u{d02} \u{d1a}\u{d46}\u{d2f}\u{d4d}\u{d2f}\u{d41}\u{d28}\u{d4d}\u{d28}\u{d41}.\u{201d} (\u{d38}\u{d4d}\u{d35}\u{d39}\u{d40}\u{d39}\u{d41}\u{d7d} \u{d2c}\u{d41}\u{d16}\u{d3e}\u{d30}\u{d3f} 6324)', mood: 'reading' },
+    {
+      text: 'ഒരു വിറകുവെട്ടുകാരന്റെ മഴു പുഴയിൽ വീണു. ഒരാൾ സ്വർണമഴുവും വെള്ളിമഴുവും കാട്ടിയപ്പോൾ അത് തന്റേതല്ലെന്ന് പറഞ്ഞ് അവൻ നിരസിച്ചു. ഒടുവിൽ സ്വന്തം ഇരുമ്പ് മഴു കിട്ടിയപ്പോൾ സന്തോഷത്തോടെ സ്വീകരിച്ചു. അവന്റെ സത്യസന്ധതയ്ക്ക് പ്രതിഫലം ലഭിച്ചു!',
+      mood: 'reading',
+    },
+    {
+      text: 'കടുത്ത ചൂടുള്ള ഒരു ദിവസം ദാഹിച്ചു വലഞ്ഞ ഒരു ജീവിക്ക് ഒരാൾ കിണറ്റിൽ നിന്ന് വെള്ളം കോരി നൽകി. ആ ചെറിയ കരുണ കാരണം അല്ലാഹു അവന് പൊറുത്തുകൊടുത്തു. ചെറിയ നന്മ പോലും വലിയ പ്രതിഫലം നൽകും!',
+      mood: 'reading',
+    },
+    {
+      text: 'ഒരിക്കൽ ഒരു ചെറിയ ഉറുമ്പ് തന്റെ കൂട്ടുകാരോട് സുരക്ഷിതമായി മാറിനിൽക്കാൻ പറയുന്നത് കേട്ട് സുലൈമാൻ നബി (അ) പുഞ്ചിരിച്ചു. ചെറിയ ജീവികളോടുപോലും കരുണ കാണിക്കാൻ പഠിപ്പിച്ച അല്ലാഹുവിന് അദ്ദേഹം നന്ദി പറഞ്ഞു.',
+      mood: 'reading',
+    },
+    {
+      text: 'ഒരു കുട്ടി തന്റെ കൈയിലുണ്ടായിരുന്ന ഒരേയൊരു ഈത്തപ്പഴത്തിന്റെ പകുതി വിശന്നിരുന്ന അയൽക്കാരന് നൽകി. അന്ന് വൈകുന്നേരം അവന്റെ വീട്ടിലേക്ക് ഒരു കൊട്ട നിറയെ ഈത്തപ്പഴം എത്തി! സ്നേഹത്തോടെ പങ്കുവെച്ചാൽ ബറക്കത്ത് വർധിക്കും.',
+      mood: 'reading',
+    },
+    {
+      text: 'രണ്ട് കൂട്ടുകാർക്കിടയിൽ ചെറിയ പിണക്കമുണ്ടായപ്പോൾ ഒരാൾ ദേഷ്യപ്പെടാതെ പുഞ്ചിരിച്ചു. ഉടൻ തന്നെ അവർ വീണ്ടും കൂട്ടായി! നല്ല വാക്കും ക്ഷമയും ഹൃദയങ്ങളെ അടുപ്പിക്കും.',
+      mood: 'reading',
+    },
+    {
+      text: 'ആരുടെയും കാലിൽ കൊള്ളാതിരിക്കാൻ ഒരു കുട്ടി വഴിയിൽ കിടന്ന കൂർത്ത കല്ല് എടുത്തു മാറ്റി. വഴിയിലെ തടസ്സം നീക്കുന്നത് ഈമാനിന്റെ ഭാഗവും സദഖയുമാണെന്ന് നബി (സ) പഠിപ്പിച്ചിട്ടുണ്ട്!',
+      mood: 'reading',
+    },
   ],
+};
+
+const MOTIVATION_POOL: Record<Language, PresetReply[]> = {
+  en: [
+    {
+      text: 'Take one small good step today. The Qur’an teaches that Allah does not allow the reward of those who do good to be lost (Qur’an 9:120). Keep learning and be kind to yourself!',
+      mood: 'smile',
+    },
+    {
+      text: 'Remember: after every hardship comes ease (Qur’an 94:6). Say Bismillah, take a deep breath, and trust that Allah sees every honest effort you make.',
+      mood: 'smile',
+    },
+    {
+      text: 'Your smile, your patience, and your polite words are all charity! Start small, stay sincere, and let your good character shine today.',
+      mood: 'happy',
+    },
+    {
+      text: 'Do not belittle any good deed—even meeting your friend with a cheerful face is rewarded. You are capable of wonderful kindness today!',
+      mood: 'smile',
+    },
+  ],
+  ml: [
+    {
+      text: 'ഇന്ന് ഒരു ചെറിയ നല്ല കാര്യം ചെയ്യൂ. നന്മ ചെയ്യുന്നവരുടെ പ്രതിഫലം അല്ലാഹു നഷ്ടപ്പെടുത്തുകയില്ലെന്ന് ഖുർആൻ പഠിപ്പിക്കുന്നു (9:120). പഠനം തുടരൂ, സ്വയം കരുണ കാണിക്കൂ!',
+      mood: 'smile',
+    },
+    {
+      text: 'ഓർക്കുക: തീർച്ചയായും പ്രയാസത്തോടൊപ്പം എളുപ്പമുണ്ട് (ഖുർആൻ 94:6). ബിസ്മില്ലാഹ് പറഞ്ഞ് മുന്നോട്ട് നീങ്ങൂ, അല്ലാഹു നിന്റെ ശ്രമങ്ങൾ കാണുന്നുണ്ട്.',
+      mood: 'smile',
+    },
+    {
+      text: 'നിന്റെ പുഞ്ചിരിയും ക്ഷമയും നല്ല വാക്കുകളും എല്ലാം സദഖയാണ്! ചെറിയ നന്മകളിൽ തുടങ്ങി ഇന്ന് മനോഹരമാക്കൂ.',
+      mood: 'happy',
+    },
+    {
+      text: 'ഒരു നല്ല കാര്യവും ചെറുതായി കാണരുത്—കൂട്ടുകാരനെ സന്തോഷത്തോടെ പുഞ്ചിരിച്ച് കാണുന്നതുപോലും പുണ്യമാണ്!',
+      mood: 'smile',
+    },
+  ],
+};
+
+const BEDTIME_DUA_POOL: Record<Language, PresetReply[]> = {
+  en: [
+    {
+      text: 'Before sleep, you can say: بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا — Bismika Allāhumma amūtu wa aḥyā. “In Your name, O Allah, I die and I live.” (Sahih al-Bukhari 6324)',
+      mood: 'reading',
+    },
+    {
+      text: 'A comforting bedtime dua is: اللَّهُمَّ قِنِي عَذَابَكَ يَوْمَ تَبْعَثُ عِبَادَكَ — Allāhumma qinī ‘adhābaka yawma tab‘athu ‘ibādak. “O Allah, protect me from Your punishment on the Day You resurrect Your servants.”',
+      mood: 'reading',
+    },
+    {
+      text: 'Before sleeping, say SubhanAllah 33 times, Alhamdulillah 33 times, and Allahu Akbar 34 times—it brings peace and strength to your heart!',
+      mood: 'reading',
+    },
+    {
+      text: 'Recite Surah Al-Ikhlas, Al-Falaq, and An-Nas before sleep and ask Allah to keep you and your family safe through the night.',
+      mood: 'reading',
+    },
+  ],
+  ml: [
+    {
+      text: 'ഉറങ്ങുന്നതിന് മുമ്പ് ചൊല്ലാവുന്ന ദുആ: بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا — ബിസ്മികല്ലാഹുമ്മ അമൂതു വ അഹ്‌യാ. അർത്ഥം: “അല്ലാഹുവേ, നിന്റെ നാമത്തിൽ ഞാൻ മരിക്കുകയും ജീവിക്കുകയും ചെയ്യുന്നു.” (സ്വഹീഹുൽ ബുഖാരി 6324)',
+      mood: 'reading',
+    },
+    {
+      text: 'ഉറങ്ങുമ്പോൾ ചൊല്ലാവുന്ന മറ്റൊരു ദുആ: اللَّهُمَّ قِنِي عَذَابَكَ يَوْمَ تَبْعَثُ عِبَادَكَ — അർത്ഥം: “അല്ലാഹുവേ, നിന്റെ അടിമകളെ നീ ഉയിർത്തെഴുന്നേൽപ്പിക്കുന്ന ദിവസം നിന്റെ ശിക്ഷയിൽ നിന്ന് എന്നെ കാത്തുരക്ഷിക്കേണമേ.”',
+      mood: 'reading',
+    },
+    {
+      text: 'ഉറങ്ങുന്നതിന് മുമ്പ് സുബ്ഹാനല്ലാഹ് 33 തവണയും അൽഹംദുലില്ലാഹ് 33 തവണയും അല്ലാഹു അക്ബർ 34 തവണയും ചൊല്ലുന്നത് മനസ്സിന് സമാധാനവും ശക്തിയും നൽകും!',
+      mood: 'reading',
+    },
+    {
+      text: 'ഉറങ്ങുന്നതിന് മുമ്പ് സൂറത്തുൽ ഇഖ്‌ലാസ്, ഫലഖ്, നാസ് എന്നിവ ഓതി രാത്രി മുഴുവൻ അല്ലാഹുവിന്റെ സംരക്ഷണം തേടാം.',
+      mood: 'reading',
+    },
+  ],
+};
+
+const storyDecks = {
+  en: createShuffledDeck(STORY_POOL.en),
+  ml: createShuffledDeck(STORY_POOL.ml),
+};
+
+const duaDeck = createShuffledDeck(COMPREHENSIVE_DUAS);
+
+const motivationDecks = {
+  en: createShuffledDeck(MOTIVATION_POOL.en),
+  ml: createShuffledDeck(MOTIVATION_POOL.ml),
+};
+
+const bedtimeDecks = {
+  en: createShuffledDeck(BEDTIME_DUA_POOL.en),
+  ml: createShuffledDeck(BEDTIME_DUA_POOL.ml),
 };
 
 function normalize(value: string): string {
@@ -25,7 +182,7 @@ function normalize(value: string): string {
 const DEVELOPER_QUESTION_REGEX =
   /\b(who\s+(developed|created|made|built|programmed|coded|designed)\s+(you|vibey)|who\s+is\s+your\s+(developer|creator|maker|author)|your\s+developer)\b|നിന്നെ\s*(ആരാണ്|ആരാ)\s*(ഉണ്ടാക്കിയത്|നിർമ്മിച്ചത്|വികസിപ്പിച്ചത്|തയ്യാറാക്കിയത്)|നിന്റെ\s*(ഡെവലപ്പർ|സ്രഷ്ടാവ്)\s*ആര/i;
 
-export function getLocalPresetAnswer(text: string, language: Language): { text: string; mood: VibeyMood } | null {
+export function getLocalPresetAnswer(text: string, language: Language): PresetReply | null {
   const normalized = normalize(text);
   if (DEVELOPER_QUESTION_REGEX.test(normalized)) {
     return language === 'ml'
@@ -36,6 +193,25 @@ export function getLocalPresetAnswer(text: string, language: Language): { text: 
   const prompts = SUGGESTION_CHIPS[language];
   const index = prompts.findIndex((item) => normalize(item.prompt) === normalized);
   if (index <= 0) return null;
-  return replies[language][index] ?? null;
-}
 
+  if (index === 1) {
+    return storyDecks[language]();
+  }
+  if (index === 2) {
+    const dua = duaDeck();
+    return {
+      text:
+        language === 'ml'
+          ? `${dua.titleMl}: ${dua.arabic} — അർത്ഥം: ${dua.meaningMl}`
+          : `${dua.titleEn}: ${dua.arabic} — Meaning: ${dua.meaningEn} (${dua.source})`,
+      mood: 'reading',
+    };
+  }
+  if (index === 3) {
+    return motivationDecks[language]();
+  }
+  if (index === 4) {
+    return bedtimeDecks[language]();
+  }
+  return null;
+}

@@ -1388,11 +1388,20 @@ function getLocalFallbackChatReply(
   }
 
   if (/(story|കഥ)/i.test(lower)) {
+    const stories =
+      uiLanguage === 'ml'
+        ? [
+          'ഒരിക്കൽ ഒരു ചെറിയ ഉറുമ്പ് വലിയൊരു ധാന്യമണി കൊണ്ടുപോകുന്നത് കണ്ട് ഒരാൾ പഠിച്ചു: ക്ഷമയോടും ബിസ്മില്ലാഹ് പറഞ്ഞും ശ്രമിച്ചാൽ അല്ലാഹു എളുപ്പമാക്കിത്തരും!',
+          'കടുത്ത ചൂടുള്ള ഒരു ദിവസം ദാഹിച്ച ഒരു ജീവിക്ക് വെള്ളം നൽകിയ ചെറിയ കരുണ കാരണം അല്ലാഹു ഒരാൾക്ക് പൊറുത്തുകൊടുത്തു. ചെറിയ നന്മ പോലും വലിയ പ്രതിഫലം നൽകും!',
+          'ആരുടെയും കാലിൽ കൊള്ളാതിരിക്കാൻ വഴിയിലെ കൂർത്ത കല്ല് മാറ്റിയത് ഈമാനിന്റെ ഭാഗവും സദഖയുമാണെന്ന് നബി (സ) പഠിപ്പിച്ചിട്ടുണ്ട്!',
+        ]
+        : [
+          'Once, a small act of kindness—giving water to a thirsty creature—earned Allah’s immense mercy. Even tiny good deeds matter!',
+          'A woodcutter refused a golden and silver axe because neither was his, taking only his own iron axe—and his honesty was rewarded!',
+          'A little girl removed a sharp stone from a footpath so no one would trip—reminding us that removing harm from the road is charity!',
+        ];
     return {
-      reply:
-        uiLanguage === 'ml'
-          ? 'ഒരിക്കൽ ഒരു ചെറിയ ഉറുമ്പ് വലിയൊരു ധാന്യമണി കൊണ്ടുപോകുന്നത് കണ്ട് ഒരാൾ പഠിച്ചു: ക്ഷമയോടും ബിസ്മില്ലാഹ് പറഞ്ഞും ശ്രമിച്ചാൽ അല്ലാഹു എളുപ്പമാക്കിത്തരും!'
-          : 'Once, a small act of kindness—giving water to a thirsty creature—earned Allah’s immense mercy. Even tiny good deeds matter!',
+      reply: stories[Math.floor(Math.random() * stories.length)],
       mood: 'reading',
       detectedLanguage: uiLanguage,
     };
