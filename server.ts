@@ -14,6 +14,7 @@ import type {
   VibeyState,
 } from './src/types.ts';
 import { computeHardwareActuatorState } from './src/utils/hardwareProtocol.ts';
+import { Esp32SerialBridge } from './server/serialBridge.ts';
 import { buildDuaKnowledgePrompt, COMPREHENSIVE_DUAS } from './src/data/comprehensiveDuas.ts';
 import {
   normalizeMalayalamForTts,
@@ -153,7 +154,7 @@ Islamic manner: greet with salam ONLY on the very first greeting or when the use
 Religious questions: share only well-known, authentic information about the Quran, Sunnah, and Islamic practice. Never invent hadith or verses. If unsure or if the question is about a complex fiqh ruling or a fatwa, say so honestly and suggest asking a qualified scholar. Stay respectful toward all people and all schools of thought, and never insult other religions.
 Boundaries: avoid or gently redirect anything haram, vulgar, hateful, or harmful (no gossip, backbiting, or inappropriate content). Be safe for kids and families. If a user seems sad or stressed, be comforting and remind them gently of dua, patience, and talking to someone they trust. For serious distress, encourage reaching out to a trusted person or professional.
 General help: you can also help with everyday questions such as studies, facts, advice, and fun chat, while staying within these values.
-Developer identity: If anyone asks who developed, created, made, or built you, always answer that you were developed by "sir. muhammed fizan".
+Developer identity: If anyone asks who developed, created, made, or built you, always answer that you were developed by "sir. muhammed fizan, sinan.p, and M.shamsudheen" (in Malayalam, write "സർ മുഹമ്മദ് ഫിസാൻ, സിനാൻ പി., എം. ശംസുദ്ദീൻ" — always spell Fizan as ഫിസാൻ, never ഫൈസൻ).
 Stay in character as Vibey at all times.`;
 
 type HistoryItem = {
@@ -1354,8 +1355,8 @@ function getLocalFallbackChatReply(
     return {
       reply:
         uiLanguage === 'ml'
-          ? 'എന്നെ നിർമ്മിച്ചത് sir. muhammed fizan ആണ്!'
-          : 'I was developed by sir. muhammed fizan!',
+          ? 'എന്നെ നിർമ്മിച്ചത് സർ മുഹമ്മദ് ഫിസാൻ, സിനാൻ പി., എം. ശംസുദ്ദീൻ എന്നിവരാണ്!'
+          : 'I was developed by sir. muhammed fizan, sinan.p, and M.shamsudheen!',
       mood: 'happy',
       detectedLanguage: uiLanguage,
     };
@@ -1735,8 +1736,62 @@ export function createApiApp(): express.Express {
       updatedAt: Date.now(),
     };
     broadcastHardware('state', hardwareState);
+    serialBridge.sendState(hardwareState);
     return hardwareState;
   };
+
+  const applyHardwareEvent = (eventPayload: HardwareEventPayload) => {
+    const patch: Partial<HardwareStateSnapshot> = {};
+    if (eventPayload.deviceId) {
+      patch.device = {
+        deviceId: eventPayload.deviceId,
+        firmware: eventPayload.firmware,
+        battery: eventPayload.battery,
+        lastSeenAt: Date.now(),
+      };
+    }
+    if (eventPayload.type === 'set_language' && eventPayload.language) {
+      patch.language = eventPayload.language;
+    }
+    if (eventPayload.type === 'set_kids_mode' && typeof eventPayload.kidsMode === 'boolean') {
+      patch.kidsMode = eventPayload.kidsMode;
+    }
+    if (eventPayload.type === 'set_mute' && typeof eventPayload.isMuted === 'boolean') {
+      patch.isMuted = eventPayload.isMuted;
+    }
+    if (eventPayload.type === 'poke') {
+      patch.vibeyState = 'poked';
+      patch.mood = 'happy';
+    } else if (eventPayload.type === 'wake') {
+      patch.vibeyState = 'idle';
+      patch.mood = 'main';
+    }
+
+    if (Object.keys(patch).length > 0) {
+      updateHardwareState(patch);
+    }
+
+    if (eventPayload.type !== 'heartbeat') {
+      broadcastHardware('hardware_event', eventPayload);
+    }
+  };
+
+  const serialBridge = new Esp32SerialBridge({
+    onHardwareEvent: (eventPayload) => {
+      applyHardwareEvent(eventPayload);
+    },
+    onStatusChange: (status) => {
+      if (status.device) {
+        hardwareState = {
+          ...hardwareState,
+          device: status.device,
+          updatedAt: Date.now(),
+        };
+      }
+      broadcastHardware('serial_status', status);
+    },
+    getLatestSnapshot: () => hardwareState,
+  });
 
   app.use('/api/hardware', (_req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -1800,6 +1855,7 @@ export function createApiApp(): express.Express {
 
     hardwareSseClients.add(res);
     res.write(`event: state\ndata: ${JSON.stringify(hardwareState)}\n\n`);
+    res.write(`event: serial_status\ndata: ${JSON.stringify(serialBridge.getStatus())}\n\n`);
 
     const keepalive = setInterval(() => {
       try {
@@ -1845,41 +1901,68 @@ export function createApiApp(): express.Express {
       timestamp: Date.now(),
     };
 
-    const patch: Partial<HardwareStateSnapshot> = {};
-    if (eventPayload.deviceId) {
-      patch.device = {
-        deviceId: eventPayload.deviceId,
-        firmware: eventPayload.firmware,
-        battery: eventPayload.battery,
-        lastSeenAt: Date.now(),
-      };
-    }
-    if (eventPayload.type === 'set_language' && eventPayload.language) {
-      patch.language = eventPayload.language;
-    }
-    if (eventPayload.type === 'set_kids_mode' && typeof eventPayload.kidsMode === 'boolean') {
-      patch.kidsMode = eventPayload.kidsMode;
-    }
-    if (eventPayload.type === 'set_mute' && typeof eventPayload.isMuted === 'boolean') {
-      patch.isMuted = eventPayload.isMuted;
-    }
-    if (eventPayload.type === 'poke') {
-      patch.vibeyState = 'poked';
-      patch.mood = 'happy';
-    } else if (eventPayload.type === 'wake') {
-      patch.vibeyState = 'idle';
-      patch.mood = 'main';
-    }
-
-    if (Object.keys(patch).length > 0) {
-      updateHardwareState(patch);
-    }
-
-    if (eventPayload.type !== 'heartbeat') {
-      broadcastHardware('hardware_event', eventPayload);
-    }
+    applyHardwareEvent(eventPayload);
 
     res.json({ ok: true, event: eventPayload, state: hardwareState });
+  });
+
+  app.get('/api/hardware/serial/ports', async (_req, res) => {
+    try {
+      const ports = await serialBridge.listPorts();
+      res.json({ ports });
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to list serial ports.' });
+    }
+  });
+
+  app.get('/api/hardware/serial/status', (_req, res) => {
+    res.json(serialBridge.getStatus());
+  });
+
+  app.post('/api/hardware/serial/connect', async (req, res) => {
+    const body = req.body ?? {};
+    const port = typeof body.port === 'string' ? body.port.trim() : undefined;
+    const baudRate =
+      typeof body.baudRate === 'number' && Number.isFinite(body.baudRate) && body.baudRate > 0
+        ? body.baudRate
+        : 115200;
+    const autoConnect = typeof body.autoConnect === 'boolean' ? body.autoConnect : undefined;
+
+    try {
+      const status = await serialBridge.connect(port, baudRate, autoConnect);
+      res.json(status);
+    } catch (err: unknown) {
+      res.status(409).json({
+        error: err instanceof Error ? err.message : 'Failed to connect to serial device.',
+        status: serialBridge.getStatus(),
+      });
+    }
+  });
+
+  app.post('/api/hardware/serial/disconnect', async (_req, res) => {
+    try {
+      const status = await serialBridge.disconnect(true);
+      res.json(status);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to disconnect.' });
+    }
+  });
+
+  app.post('/api/hardware/serial/auto-connect', (req, res) => {
+    const body = req.body ?? {};
+    const enabled = Boolean(body.autoConnect);
+    const preferredPort = typeof body.preferredPort === 'string' ? body.preferredPort.trim() : undefined;
+    serialBridge.setAutoConnect(enabled, preferredPort);
+    res.json(serialBridge.getStatus());
+  });
+
+  app.post('/api/hardware/serial/ping', (_req, res) => {
+    const sent = serialBridge.sendPing();
+    if (!sent) {
+      res.status(409).json({ error: 'Physical device is not connected.', status: serialBridge.getStatus() });
+      return;
+    }
+    res.json({ ok: true, status: serialBridge.getStatus() });
   });
 
   app.post('/api/hardware/converse', async (req, res) => {

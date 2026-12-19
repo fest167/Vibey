@@ -6,6 +6,7 @@ import {
   Mic,
   MicOff,
   Send,
+  Settings,
   Trash2,
   Volume2,
   VolumeX,
@@ -52,6 +53,9 @@ interface LaptopInterfaceProps {
   onToggleReminderBookmark: () => void;
   treasuryCount: number;
   onOpenTreasury: () => void;
+  hardwareConnected: boolean;
+  hardwarePort: string | null;
+  onOpenSettings: () => void;
 }
 
 export function LaptopInterface({
@@ -91,6 +95,9 @@ export function LaptopInterface({
   onToggleReminderBookmark,
   treasuryCount,
   onOpenTreasury,
+  hardwareConnected,
+  hardwarePort,
+  onOpenSettings,
 }: LaptopInterfaceProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const copy = UI_COPY[language];
@@ -124,22 +131,20 @@ export function LaptopInterface({
             <button
               type="button"
               onClick={() => onChangeLanguage('en')}
-              className={`px-4 py-1.5 text-xs font-extrabold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                language === 'en'
-                  ? 'bg-white text-[#4b2e1b] shadow-sm'
-                  : 'text-[#7c553b] hover:text-[#4b2e1b]'
-              }`}
+              className={`px-4 py-1.5 text-xs font-extrabold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${language === 'en'
+                ? 'bg-white text-[#4b2e1b] shadow-sm'
+                : 'text-[#7c553b] hover:text-[#4b2e1b]'
+                }`}
             >
               English
             </button>
             <button
               type="button"
               onClick={() => onChangeLanguage('ml')}
-              className={`px-4 py-1.5 text-xs font-extrabold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                language === 'ml'
-                  ? 'bg-white text-[#4b2e1b] shadow-sm'
-                  : 'text-[#7c553b] hover:text-[#4b2e1b]'
-              }`}
+              className={`px-4 py-1.5 text-xs font-extrabold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${language === 'ml'
+                ? 'bg-white text-[#4b2e1b] shadow-sm'
+                : 'text-[#7c553b] hover:text-[#4b2e1b]'
+                }`}
             >
               മലയാളം
             </button>
@@ -148,11 +153,10 @@ export function LaptopInterface({
           <button
             type="button"
             onClick={onToggleKidsMode}
-            className={`px-3.5 py-2 rounded-full text-xs font-extrabold flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              kidsMode
-                ? 'bg-amber-300/80 border-amber-400 text-[#4b2e1b]'
-                : 'bg-white/80 border-[#e6ccb3] text-[#7a5035] hover:bg-white'
-            }`}
+            className={`px-3.5 py-2 rounded-full text-xs font-extrabold flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${kidsMode
+              ? 'bg-amber-300/80 border-amber-400 text-[#4b2e1b]'
+              : 'bg-white/80 border-[#e6ccb3] text-[#7a5035] hover:bg-white'
+              }`}
           >
             <Baby className="w-4 h-4" />
             <span>{copy.kidsMode}</span>
@@ -178,8 +182,37 @@ export function LaptopInterface({
           </button>
         </div>
 
-        {/* Right Primary Actions: Treasury + Clear Chat */}
+        {/* Right Primary Actions: Settings (with Physical Device Status) + Treasury + Clear Chat */}
         <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title={
+              hardwareConnected
+                ? `Physical Vibey connected on ${hardwarePort || 'USB'}`
+                : 'Physical Vibey not connected — click to connect'
+            }
+            className={`px-3.5 py-2 rounded-full border text-xs font-extrabold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${hardwareConnected
+              ? 'bg-emerald-50/95 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
+              : 'bg-white/80 hover:bg-white border-[#e6ccb3] text-[#613f29]'
+              }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${hardwareConnected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-400'
+                }`}
+            />
+            <Settings className="w-3.5 h-3.5" />
+            <span>
+              {isMl
+                ? hardwareConnected
+                  ? `കണക്റ്റഡ് (${hardwarePort ?? 'ESP32'})`
+                  : 'സെറ്റിംഗ്സ്'
+                : hardwareConnected
+                  ? `Connected (${hardwarePort ?? 'ESP32'})`
+                  : 'Settings'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenTreasury}
@@ -270,11 +303,10 @@ export function LaptopInterface({
                     disabled={isThinking}
                     aria-label={isListening ? copy.micListening : copy.micTapToTalk}
                     title={isListening ? copy.micListening : copy.micTapToTalk}
-                    className={`relative z-10 w-14 h-14 rounded-full flex items-center justify-center shadow-[0_8px_22px_rgba(217,119,6,0.3)] transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${
-                      isListening
-                        ? 'bg-gradient-to-br from-rose-500 to-amber-500 text-white ring-4 ring-amber-200'
-                        : 'bg-gradient-to-br from-[#fde047] via-[#facc15] to-[#f59e0b] text-[#4b2e1b] ring-4 ring-white/90 hover:brightness-105'
-                    }`}
+                    className={`relative z-10 w-14 h-14 rounded-full flex items-center justify-center shadow-[0_8px_22px_rgba(217,119,6,0.3)] transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${isListening
+                      ? 'bg-gradient-to-br from-rose-500 to-amber-500 text-white ring-4 ring-amber-200'
+                      : 'bg-gradient-to-br from-[#fde047] via-[#facc15] to-[#f59e0b] text-[#4b2e1b] ring-4 ring-white/90 hover:brightness-105'
+                      }`}
                   >
                     {isListening ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
                   </button>
@@ -351,11 +383,10 @@ export function LaptopInterface({
                       className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
                     >
                       <div
-                        className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                          isUser
-                            ? 'bg-[#6e452b] text-white font-semibold rounded-br-sm'
-                            : 'bg-white border border-[#eed7c3] text-[#4b2e1b] font-semibold rounded-bl-sm shadow-xs'
-                        }`}
+                        className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${isUser
+                          ? 'bg-[#6e452b] text-white font-semibold rounded-br-sm'
+                          : 'bg-white border border-[#eed7c3] text-[#4b2e1b] font-semibold rounded-bl-sm shadow-xs'
+                          }`}
                       >
                         <p>{msg.text}</p>
                         {!isUser && (
@@ -374,9 +405,8 @@ export function LaptopInterface({
                               className="inline-flex items-center gap-1 text-[11px] font-bold text-[#855c42] hover:text-[#4b2e1b] cursor-pointer"
                             >
                               <Bookmark
-                                className={`w-3.5 h-3.5 ${
-                                  bookmarked ? 'fill-amber-500 text-amber-600' : ''
-                                }`}
+                                className={`w-3.5 h-3.5 ${bookmarked ? 'fill-amber-500 text-amber-600' : ''
+                                  }`}
                               />
                               <span>{bookmarked ? copy.savedBookmark : copy.saveBookmark}</span>
                             </button>

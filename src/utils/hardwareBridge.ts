@@ -86,7 +86,7 @@ export function subscribeHardwareEvents(
   onEvent: (event: HardwareEventPayload) => void
 ): () => void {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
-    return () => {};
+    return () => { };
   }
 
   const source = new EventSource('/api/hardware/stream');

@@ -117,3 +117,32 @@ export interface HardwareEventPayload {
   isMuted?: boolean;
   timestamp?: number;
 }
+
+export interface SerialPortOption {
+  path: string;
+  manufacturer?: string;
+  friendlyName?: string;
+  vendorId?: string;
+  productId?: string;
+  serialNumber?: string;
+  isLikelyEsp32: boolean;
+  chipLabel?: string;
+}
+
+export interface SerialConnectionStatus {
+  connected: boolean;
+  connecting: boolean;
+  port: string | null;
+  baudRate: number;
+  autoConnect: boolean;
+  preferredPort: string | null;
+  lastError: string | null;
+  lastConnectedAt: number | null;
+  lastHeartbeatAt: number | null;
+  device: HardwareDeviceInfo | null;
+  recentLogs: Array<{
+    timestamp: number;
+    direction: 'in' | 'out' | 'info' | 'error';
+    message: string;
+  }>;
+}

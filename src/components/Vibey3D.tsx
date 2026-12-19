@@ -41,9 +41,9 @@ function createGlowTexture(): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(255, 238, 130, 0.82)');
-  grad.addColorStop(0.4, 'rgba(255, 222, 90, 0.34)');
-  grad.addColorStop(1, 'rgba(255, 220, 80, 0)');
+  grad.addColorStop(0, 'rgba(255, 224, 95, 0.52)');
+  grad.addColorStop(0.45, 'rgba(255, 212, 70, 0.24)');
+  grad.addColorStop(1, 'rgba(255, 210, 60, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(canvas);
@@ -345,23 +345,60 @@ function createReliefMaterial(
       uAmp: { value: DEPTH_AMP },
       uOp: { value: 0 },
       uBust: { value: 0 },
+      uTime: { value: 0 },
+      uBreath: { value: 0 },
+      uHeadSway: { value: 0 },
+      uHeadNod: { value: 0 },
+      uSpeakAmp: { value: 0 },
+      uPokeWave: { value: 0 },
+      uGlowBoost: { value: 0.4 },
     },
     vertexShader: `
       varying vec2 vUv;
+      varying float vDepth;
       uniform sampler2D uDepth;
       uniform float uAmp;
+      uniform float uTime;
+      uniform float uBreath;
+      uniform float uHeadSway;
+      uniform float uHeadNod;
+      uniform float uSpeakAmp;
+      uniform float uPokeWave;
       void main() {
         vUv = uv;
+        float depthVal = texture2D(uDepth, uv).r;
+        vDepth = depthVal;
         vec3 p = position;
-        p.z += (texture2D(uDepth, uv).r - 0.4) * uAmp;
+
+        // Base 3D relief extrusion
+        p.z += (depthVal - 0.4) * uAmp;
+
+        // Fluffy tummy breathing & jelly poke ripple
+        float bellyMask = exp(-pow((uv.y - 0.36) * 3.1, 2.0));
+        float pokeRipple = sin(uv.y * 14.0 - uTime * 18.0) * uPokeWave * 0.032 * bellyMask;
+        p.z += (uBreath * 0.075 + uPokeWave * 0.04) * bellyMask + pokeRipple;
+        p.x *= 1.0 + (uBreath * 0.032 - uPokeWave * 0.03) * bellyMask;
+
+        // Secondary springy head & antenna sway
+        float headMask = smoothstep(0.54, 0.95, uv.y);
+        p.x += uHeadSway * 0.075 * headMask;
+        p.z += uHeadNod * 0.055 * headMask;
+
+        // Subtle vocal pulse around cheeks/chest when speaking
+        float speakMask = exp(-pow((uv.y - 0.56) * 4.5, 2.0));
+        p.z += uSpeakAmp * 0.042 * speakMask;
+
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
     `,
     fragmentShader: `
       varying vec2 vUv;
+      varying float vDepth;
       uniform sampler2D uMap;
+      uniform sampler2D uDepth;
       uniform float uOp;
       uniform float uBust;
+      uniform float uGlowBoost;
       void main() {
         vec4 c = texture2D(uMap, vUv);
         if (c.a < 0.04) discard;
@@ -678,14 +715,36 @@ export function Vibey3D({
     let hoverYaw = 0;
     let hoverPitch = 0;
     let curYaw = 0;
+    let velYaw = 0;
     let curPitch = 0;
+    let velPitch = 0;
     let curRoll = 0;
+    let velRoll = 0;
     let curPosX = 0;
+    let velPosX = 0;
     let curPosY = HU * 0.5;
+    let velPosY = 0;
     let curScaleX = 1;
     let curScaleY = 1;
     let curScaleZ = 1;
     let curMic = 0;
+    let curHeadSway = 0;
+    let curHeadNod = 0;
+    let curSpeakAmp = 0;
+
+    const stepSpring = (
+      val: number,
+      vel: number,
+      target: number,
+      stiffness: number,
+      damping: number,
+      dt: number
+    ): [number, number] => {
+      const accel = (target - val) * stiffness - vel * damping;
+      const nextVel = vel + accel * dt;
+      const nextVal = val + nextVel * dt;
+      return [nextVal, nextVel];
+    };
 
     const handlePointerDown = (e: PointerEvent) => {
       drag = true;
@@ -781,96 +840,137 @@ export function Vibey3D({
       const isListening = st === 'listening';
       const isThinking = st === 'thinking';
 
-      // Motion goals matching Vibey 3D.html idle sway + responsive state actions
+      // Motion goals: multi-harmonic free body movement + responsive state choreography
       const motionScale = calm ? 0.25 : 1;
-      let goalYaw = (!drag ? Math.sin(t * 0.7) * 0.18 * motionScale + hoverYaw : targetYaw);
-      let goalPitch = drag ? targetPitch : hoverPitch;
-      let goalRoll = 0;
-      let goalX = 0;
+      let goalYaw = !drag
+        ? (Math.sin(t * 0.58) * 0.16 + Math.sin(t * 1.19) * 0.06) * motionScale + hoverYaw
+        : targetYaw;
+      let goalPitch = drag ? targetPitch : hoverPitch + Math.sin(t * 0.92) * 0.025 * motionScale;
+      let goalRoll = !drag ? Math.sin(t * 0.67) * 0.032 * motionScale : -targetYaw * 0.08;
+      let goalX = !drag ? Math.sin(t * 0.52) * 0.075 * motionScale : 0;
       let goalY = HU * 0.5;
       let goalScaleX = 1;
       let goalScaleY = 1;
       let goalScaleZ = 1;
+      let breathVal = Math.sin(t * 2.1) * 0.55 * motionScale;
+      let speakAmpGoal = 0;
+      let glowBoostGoal = 0.4;
 
       if (!drag) {
         if (isSleepy) {
-          goalYaw = Math.sin(t * 0.45) * 0.05 * motionScale;
-          goalPitch = 0.11 + Math.sin(t * 0.9) * 0.035 * motionScale;
+          goalYaw = Math.sin(t * 0.42) * 0.055 * motionScale;
+          goalPitch = 0.12 + Math.sin(t * 0.85) * 0.035 * motionScale;
+          goalRoll = Math.sin(t * 0.38) * 0.025 * motionScale;
+          goalX = Math.sin(t * 0.3) * 0.025 * motionScale;
           goalY = HU * 0.5 - 0.14;
-          const breath = Math.sin(t * 1.05) * 0.032 * motionScale;
+          const breath = Math.sin(t * 1.05) * 0.034 * motionScale;
+          breathVal = Math.sin(t * 1.05) * 0.9 * motionScale;
           goalScaleY = 1 + breath;
           goalScaleX = 1 - breath * 0.45;
+          glowBoostGoal = 0.15;
         } else if (isHappy) {
-          const hop = Math.abs(Math.sin(t * 7.2)) * 0.34 * motionScale;
-          const stretch = Math.sin(t * 14.4) * 0.055 * motionScale;
+          const hop = Math.abs(Math.sin(t * 7.2)) * 0.36 * motionScale;
+          const stretch = Math.sin(t * 14.4) * 0.058 * motionScale;
           goalY = HU * 0.5 + hop;
-          goalYaw = Math.sin(t * 3.6) * 0.26 * motionScale + hoverYaw * 0.5;
-          goalRoll = Math.sin(t * 7.2) * 0.085 * motionScale;
+          goalX = Math.sin(t * 3.6) * 0.11 * motionScale;
+          goalYaw = Math.sin(t * 3.6) * 0.28 * motionScale + hoverYaw * 0.5;
+          goalRoll = Math.sin(t * 7.2) * 0.095 * motionScale;
           goalScaleY = 1 + stretch;
           goalScaleX = 1 - stretch * 0.55;
+          breathVal = Math.sin(t * 6.0) * 0.65 * motionScale;
+          glowBoostGoal = 0.95;
         } else if (isTalking) {
           const speechEnv = Math.max(talkPulseBoost, 0.45 + 0.55 * Math.abs(Math.sin(t * 10.5)));
-          const hop = Math.abs(Math.sin(t * 8.4)) * 0.13 * speechEnv * motionScale;
-          const stretch = Math.sin(t * 12.6) * 0.048 * speechEnv * motionScale;
+          const hop = Math.abs(Math.sin(t * 8.4)) * 0.14 * speechEnv * motionScale;
+          const stretch = Math.sin(t * 12.6) * 0.05 * speechEnv * motionScale;
           goalY = HU * 0.5 + hop;
-          goalYaw = Math.sin(t * 4.2) * 0.20 * motionScale + hoverYaw * 0.5;
-          goalPitch = Math.sin(t * 6.5) * 0.045 * motionScale + hoverPitch * 0.5;
-          goalRoll = Math.sin(t * 5.8) * 0.045 * motionScale;
+          goalX = Math.sin(t * 2.4) * 0.055 * motionScale;
+          goalYaw = (Math.sin(t * 4.2) * 0.21 + Math.sin(t * 1.8) * 0.06) * motionScale + hoverYaw * 0.5;
+          goalPitch = Math.sin(t * 6.5) * 0.05 * motionScale + hoverPitch * 0.5;
+          goalRoll = Math.sin(t * 5.8) * 0.052 * motionScale;
           goalScaleY = 1 + stretch;
           goalScaleX = 1 - stretch * 0.55;
-          goalScaleZ = 1 + speechEnv * 0.04;
+          goalScaleZ = 1 + speechEnv * 0.045;
+          speakAmpGoal = speechEnv * motionScale;
+          glowBoostGoal = 0.72 + speechEnv * 0.25;
         } else if (isListening) {
-          const micBounce = curMic * 0.24;
-          const breath = Math.sin(t * 3.0) * 0.02 * motionScale;
-          goalYaw = Math.sin(t * 1.1) * 0.12 * motionScale + hoverYaw * 0.6;
-          goalPitch = -0.075 + hoverPitch * 0.5;
+          const micBounce = curMic * 0.26;
+          const breath = Math.sin(t * 3.0) * 0.022 * motionScale;
+          goalYaw = Math.sin(t * 1.1) * 0.13 * motionScale + hoverYaw * 0.6;
+          goalPitch = -0.085 + hoverPitch * 0.5;
+          goalRoll = Math.sin(t * 1.35) * 0.035 * motionScale;
+          goalX = Math.sin(t * 0.85) * 0.035 * motionScale;
           goalY = HU * 0.5 + micBounce + breath * 0.4;
-          goalScaleY = 1.025 + micBounce * 0.18 + breath;
+          goalScaleY = 1.028 + micBounce * 0.18 + breath;
           goalScaleX = 0.99 + micBounce * 0.12;
+          glowBoostGoal = 0.8 + curMic * 0.35;
         } else if (isThinking) {
-          goalYaw = Math.sin(t * 1.25) * 0.24 * motionScale + hoverYaw * 0.5;
-          goalPitch = 0.065 + Math.sin(t * 1.7) * 0.04 * motionScale;
-          goalRoll = 0.095 + Math.sin(t * 1.4) * 0.045 * motionScale;
-          goalY = HU * 0.5 + Math.sin(t * 1.9) * 0.05 * motionScale;
+          goalYaw = (Math.sin(t * 1.25) * 0.25 + Math.sin(t * 0.55) * 0.08) * motionScale + hoverYaw * 0.5;
+          goalPitch = 0.065 + Math.sin(t * 1.7) * 0.042 * motionScale;
+          goalRoll = 0.095 + Math.sin(t * 1.4) * 0.05 * motionScale;
+          goalX = Math.sin(t * 0.95) * 0.065 * motionScale;
+          goalY = HU * 0.5 + Math.sin(t * 1.9) * 0.06 * motionScale;
+          glowBoostGoal = 0.65;
         } else {
-          // Calm idle breathing + Vibey 3D.html sway
-          const breath = Math.sin(t * 2.1) * 0.018 * motionScale;
-          goalY = HU * 0.5 + Math.sin(t * 1.4) * 0.035 * motionScale;
+          // Organic idle figure-8 float, breathing, and occasional playful peek tilt
+          const breath = Math.sin(t * 2.1) * 0.02 * motionScale;
+          const peekWave = Math.pow(Math.max(0, Math.sin(t * 0.38)), 6.0);
+          goalRoll += peekWave * 0.075 * motionScale;
+          goalY = HU * 0.5 + (Math.sin(t * 1.35) * 0.042 + Math.cos(t * 0.78) * 0.018) * motionScale;
           goalScaleY = 1 + breath;
           goalScaleX = 1 - breath * 0.5;
         }
       }
 
       if (pokeActive) {
-        goalY += Math.max(0, Math.sin(pokeAge * 10)) * 0.26 * Math.exp(-pokeAge * 2.5);
-        goalScaleY *= 1 - pokeWave * 0.16;
-        goalScaleX *= 1 + pokeWave * 0.12;
-        goalRoll += pokeWave * 0.14;
+        goalY += Math.max(0, Math.sin(pokeAge * 10)) * 0.28 * Math.exp(-pokeAge * 2.4);
+        goalScaleY *= 1 - pokeWave * 0.17;
+        goalScaleX *= 1 + pokeWave * 0.13;
+        goalRoll += pokeWave * 0.15;
+        glowBoostGoal = 1.0;
       }
 
-      const rotBlend = Math.min(1, dt * 8.5);
-      const bodyBlend = Math.min(1, dt * 11.5);
-      curYaw = THREE.MathUtils.lerp(curYaw, goalYaw, rotBlend);
-      curPitch = THREE.MathUtils.lerp(curPitch, goalPitch, rotBlend);
-      curRoll = THREE.MathUtils.lerp(curRoll, goalRoll, rotBlend);
-      curPosX = THREE.MathUtils.lerp(curPosX, goalX, bodyBlend);
-      curPosY = THREE.MathUtils.lerp(curPosY, goalY, bodyBlend);
-      curScaleX = THREE.MathUtils.lerp(curScaleX, goalScaleX, bodyBlend);
-      curScaleY = THREE.MathUtils.lerp(curScaleY, goalScaleY, bodyBlend);
-      curScaleZ = THREE.MathUtils.lerp(curScaleZ, goalScaleZ, bodyBlend);
+      // Spring-damper integration for natural weight, bounce, and drag-release inertia
+      const rotStiff = drag ? 180 : 95;
+      const rotDamp = drag ? 22 : 13.5;
+      [curYaw, velYaw] = stepSpring(curYaw, velYaw, goalYaw, rotStiff, rotDamp, dt);
+      [curPitch, velPitch] = stepSpring(curPitch, velPitch, goalPitch, rotStiff, rotDamp, dt);
+      [curRoll, velRoll] = stepSpring(curRoll, velRoll, goalRoll, 110, 14, dt);
+      [curPosX, velPosX] = stepSpring(curPosX, velPosX, goalX, 110, 15, dt);
+      [curPosY, velPosY] = stepSpring(curPosY, velPosY, goalY, 145, 16, dt);
+
+      const scaleBlend = Math.min(1, dt * 12);
+      curScaleX = THREE.MathUtils.lerp(curScaleX, goalScaleX, scaleBlend);
+      curScaleY = THREE.MathUtils.lerp(curScaleY, goalScaleY, scaleBlend);
+      curScaleZ = THREE.MathUtils.lerp(curScaleZ, goalScaleZ, scaleBlend);
+
+      // Secondary head/antenna lag driven by angular velocity + gentle sway
+      const headSwayGoal = THREE.MathUtils.clamp(-velYaw * 0.16 - velRoll * 0.2 + Math.sin(t * 1.9) * 0.08 * motionScale, -0.65, 0.65);
+      const headNodGoal = THREE.MathUtils.clamp(velPitch * 0.15 - velPosY * 0.08, -0.55, 0.55);
+      curHeadSway = THREE.MathUtils.lerp(curHeadSway, headSwayGoal, Math.min(1, dt * 10));
+      curHeadNod = THREE.MathUtils.lerp(curHeadNod, headNodGoal, Math.min(1, dt * 10));
+      curSpeakAmp = THREE.MathUtils.lerp(curSpeakAmp, speakAmpGoal, Math.min(1, dt * 18));
 
       grp.position.set(curPosX, curPosY, 0);
       grp.rotation.set(curPitch, curYaw, curRoll);
       grp.scale.set(curScaleX, curScaleY, curScaleZ);
 
-      // Smooth cross-fade between mood relief meshes
+      // Smooth cross-fade & organic shader uniform updates
       const fadeStep = Math.min(1, dt * 10);
       for (let i = 0; i < 2; i++) {
         const layer = layers[i];
         const targetOp = i === activeSlot ? 1 : 0;
         layer.opacity = THREE.MathUtils.lerp(layer.opacity, targetOp, fadeStep);
         if (Math.abs(layer.opacity - targetOp) < 0.005) layer.opacity = targetOp;
-        layer.mat.uniforms.uOp.value = layer.opacity;
+        const u = layer.mat.uniforms;
+        u.uOp.value = layer.opacity;
+        u.uTime.value = t;
+        u.uBreath.value = breathVal;
+        u.uHeadSway.value = curHeadSway;
+        u.uHeadNod.value = curHeadNod;
+        u.uSpeakAmp.value = curSpeakAmp;
+        u.uPokeWave.value = pokeWave;
+        u.uGlowBoost.value = THREE.MathUtils.lerp(u.uGlowBoost.value, glowBoostGoal, Math.min(1, dt * 8));
         layer.mesh.visible = layer.opacity > 0.01;
       }
 
@@ -905,9 +1005,9 @@ export function Vibey3D({
 
         const glow = glows[i];
         glow.sprite.position.set(
-          (currentBulbs[i][0] - 0.5) * activeWU,
+          (currentBulbs[i][0] - 0.5) * activeWU + curHeadSway * 0.075 * activeWU,
           (currentBulbs[i][1] - 0.5) * HU,
-          0.9
+          -0.12 + curHeadNod * 0.055
         );
         glow.sprite.scale.setScalar(gScale);
         glow.mat.opacity = Math.min(1, activeLayerOp * gOp);

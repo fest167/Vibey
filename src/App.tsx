@@ -3,6 +3,7 @@ import type {
   ChatMessage,
   DailyReminder,
   Language,
+  SerialConnectionStatus,
   TreasuryCategory,
   TreasuryItem,
   VibeyMood,
@@ -19,9 +20,11 @@ import {
   unlockAudioPlayback,
 } from './utils/speech';
 import { publishHardwareState, subscribeHardwareEvents } from './utils/hardwareBridge';
+import { fetchSerialStatus, subscribeSerialStatus } from './utils/serialBridge';
 import type { ComprehensiveDua } from './data/comprehensiveDuas';
 import { MobileInterface } from './components/MobileInterface';
 import { LaptopInterface } from './components/LaptopInterface';
+import { SettingsModal } from './components/SettingsModal';
 import { TreasuryDrawer } from './components/TreasuryDrawer';
 import { StudyLibrary } from './components/StudyLibrary';
 import { getLocalPresetAnswer } from './utils/localPresetAnswers';
@@ -115,6 +118,8 @@ export default function App() {
   const [reminderError, setReminderError] = useState<string | null>(null);
 
   const [treasuryOpen, setTreasuryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [serialStatus, setSerialStatus] = useState<SerialConnectionStatus | null>(null);
   const [treasuryItems, setTreasuryItems] = useState<TreasuryItem[]>(() => {
     try {
       const saved = localStorage.getItem(TREASURY_STORAGE_KEY);
@@ -1121,6 +1126,11 @@ export default function App() {
   };
 
   useEffect(() => {
+    void fetchSerialStatus().then(setSerialStatus).catch(() => {});
+    return subscribeSerialStatus(setSerialStatus);
+  }, []);
+
+  useEffect(() => {
     return subscribeHardwareEvents((ev) => {
       switch (ev.type) {
         case 'poke':
@@ -1225,6 +1235,9 @@ export default function App() {
     onToggleReminderBookmark: toggleReminderBookmark,
     treasuryCount: visibleTreasuryCount,
     onOpenTreasury: () => setTreasuryOpen(true),
+    hardwareConnected: Boolean(serialStatus?.connected),
+    hardwarePort: serialStatus?.port ?? null,
+    onOpenSettings: () => setSettingsOpen(true),
   };
 
   return (
@@ -1233,7 +1246,7 @@ export default function App() {
       <LaptopInterface {...sharedProps} />
       <StudyLibrary language={language} onSpeak={(text, lang) => speakAndAnimate(text, lang, 'reading', false)} />
       <span className="fixed bottom-1 right-5 z-30 text-[11px] font-medium text-[#7b583f]/80 pointer-events-none select-none">
-        Developed by sinan.p , M.shamsudheen
+        Developed by sir. muhammed fizan, sinan.p, M.shamsudheen
       </span>
       <TreasuryDrawer
         open={treasuryOpen}
@@ -1245,6 +1258,18 @@ export default function App() {
         onChangeCategory={handleChangeTreasuryCategory}
         onReciteDua={handleReciteComprehensiveDua}
         onBookmarkDua={handleToggleBookmarkDua}
+      />
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        language={language}
+        onChangeLanguage={handleChangeLanguage}
+        kidsMode={kidsMode}
+        onToggleKidsMode={() => setKidsMode((k) => !k)}
+        isMuted={isMuted}
+        onToggleMute={handleToggleMute}
+        serialStatus={serialStatus}
+        onSerialStatusChange={setSerialStatus}
       />
     </div>
   );

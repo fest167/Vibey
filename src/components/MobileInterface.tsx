@@ -8,6 +8,7 @@ import {
   Mic,
   MicOff,
   Send,
+  Settings,
   Trash2,
   Volume2,
   VolumeX,
@@ -55,6 +56,9 @@ interface MobileInterfaceProps {
   onToggleReminderBookmark: () => void;
   treasuryCount: number;
   onOpenTreasury: () => void;
+  hardwareConnected: boolean;
+  hardwarePort: string | null;
+  onOpenSettings: () => void;
 }
 
 export function MobileInterface({
@@ -94,6 +98,9 @@ export function MobileInterface({
   onToggleReminderBookmark,
   treasuryCount,
   onOpenTreasury,
+  hardwareConnected,
+  hardwarePort,
+  onOpenSettings,
 }: MobileInterfaceProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const copy = UI_COPY[language];
@@ -118,25 +125,40 @@ export function MobileInterface({
           <button
             type="button"
             onClick={() => onChangeLanguage('en')}
-            className={`min-h-[34px] px-3 text-xs font-bold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              language === 'en' ? 'bg-white text-[#4b2e1b] shadow-sm' : 'text-[#7c553b]'
-            }`}
+            className={`min-h-[34px] px-3 text-xs font-bold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${language === 'en' ? 'bg-white text-[#4b2e1b] shadow-sm' : 'text-[#7c553b]'
+              }`}
           >
             English
           </button>
           <button
             type="button"
             onClick={() => onChangeLanguage('ml')}
-            className={`min-h-[34px] px-3 text-xs font-bold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              language === 'ml' ? 'bg-white text-[#4b2e1b] shadow-sm' : 'text-[#7c553b]'
-            }`}
+            className={`min-h-[34px] px-3 text-xs font-bold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${language === 'ml' ? 'bg-white text-[#4b2e1b] shadow-sm' : 'text-[#7c553b]'
+              }`}
           >
             മലയാളം
           </button>
         </div>
 
-        {/* Audio & Treasury Quick Actions */}
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Audio, Settings & Treasury Quick Actions */}
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label={isMl ? 'ക്രമീകരണങ്ങൾ' : 'Settings'}
+            title={
+              hardwareConnected
+                ? `Connected (${hardwarePort ?? 'ESP32'})`
+                : 'Physical device not connected'
+            }
+            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
+          >
+            <Settings className="w-5 h-5" />
+            <span
+              className={`absolute top-2 right-2 w-2 h-2 rounded-full ring-2 ring-white ${hardwareConnected ? 'bg-emerald-500' : 'bg-rose-400'
+                }`}
+            />
+          </button>
           <button
             type="button"
             onClick={onOpenTreasury}
@@ -224,11 +246,10 @@ export function MobileInterface({
                 onClick={onToggleMic}
                 disabled={isThinking}
                 aria-label={isListening ? copy.micListening : copy.micTapToTalk}
-                className={`relative z-10 w-[72px] h-[72px] rounded-full flex items-center justify-center shadow-[0_10px_26px_rgba(217,119,6,0.34)] transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${
-                  isListening
-                    ? 'bg-gradient-to-br from-rose-500 to-amber-500 text-white ring-4 ring-amber-200'
-                    : 'bg-gradient-to-br from-[#fde047] via-[#facc15] to-[#f59e0b] text-[#4b2e1b] ring-4 ring-white/80'
-                }`}
+                className={`relative z-10 w-[72px] h-[72px] rounded-full flex items-center justify-center shadow-[0_10px_26px_rgba(217,119,6,0.34)] transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${isListening
+                  ? 'bg-gradient-to-br from-rose-500 to-amber-500 text-white ring-4 ring-amber-200'
+                  : 'bg-gradient-to-br from-[#fde047] via-[#facc15] to-[#f59e0b] text-[#4b2e1b] ring-4 ring-white/80'
+                  }`}
               >
                 {isListening ? <MicOff className="w-7 h-7" /> : <Mic className="w-7 h-7" />}
               </button>
@@ -305,11 +326,10 @@ export function MobileInterface({
                 <button
                   type="button"
                   onClick={onToggleKidsMode}
-                  className={`min-h-[38px] px-3 rounded-full text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                    kidsMode
-                      ? 'bg-amber-300/80 border-amber-400 text-[#4b2e1b]'
-                      : 'bg-white border-[#ebd2bc] text-[#7a5035]'
-                  }`}
+                  className={`min-h-[38px] px-3 rounded-full text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${kidsMode
+                    ? 'bg-amber-300/80 border-amber-400 text-[#4b2e1b]'
+                    : 'bg-white border-[#ebd2bc] text-[#7a5035]'
+                    }`}
                 >
                   <Baby className="w-4 h-4" />
                   <span>{copy.kidsMode}</span>
@@ -361,11 +381,10 @@ export function MobileInterface({
                         className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
                       >
                         <div
-                          className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                            isUser
-                              ? 'bg-[#6e452b] text-white font-semibold rounded-br-sm'
-                              : 'bg-white border border-[#eed7c3] text-[#4b2e1b] font-semibold rounded-bl-sm shadow-xs'
-                          }`}
+                          className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${isUser
+                            ? 'bg-[#6e452b] text-white font-semibold rounded-br-sm'
+                            : 'bg-white border border-[#eed7c3] text-[#4b2e1b] font-semibold rounded-bl-sm shadow-xs'
+                            }`}
                         >
                           <p>{msg.text}</p>
                           {!isUser && (
@@ -384,9 +403,8 @@ export function MobileInterface({
                                 className="inline-flex items-center gap-1 text-[11px] font-bold text-[#855c42] cursor-pointer"
                               >
                                 <Bookmark
-                                  className={`w-3.5 h-3.5 ${
-                                    bookmarked ? 'fill-amber-500 text-amber-600' : ''
-                                  }`}
+                                  className={`w-3.5 h-3.5 ${bookmarked ? 'fill-amber-500 text-amber-600' : ''
+                                    }`}
                                 />
                                 <span>{bookmarked ? copy.savedBookmark : copy.saveBookmark}</span>
                               </button>

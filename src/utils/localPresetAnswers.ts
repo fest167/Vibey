@@ -186,8 +186,14 @@ export function getLocalPresetAnswer(text: string, language: Language): PresetRe
   const normalized = normalize(text);
   if (DEVELOPER_QUESTION_REGEX.test(normalized)) {
     return language === 'ml'
-      ? { text: 'എന്നെ വികസിപ്പിച്ചത് sir. muhammed fizan ആണ്!', mood: 'happy' }
-      : { text: 'I was developed by sir. muhammed fizan!', mood: 'happy' };
+      ? {
+          text: 'എന്നെ വികസിപ്പിച്ചത് സർ മുഹമ്മദ് ഫിസാൻ, സിനാൻ പി., എം. ശംസുദ്ദീൻ എന്നിവരാണ്!',
+          mood: 'happy',
+        }
+      : {
+          text: 'I was developed by sir. muhammed fizan, sinan.p, and M.shamsudheen!',
+          mood: 'happy',
+        };
   }
 
   const prompts = SUGGESTION_CHIPS[language];
