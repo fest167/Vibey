@@ -12,7 +12,7 @@ export function StudyLibrary({ language, onSpeak }: { language: Language; onSpea
   const ml = language === 'ml';
   const displayButton = 'Study library';
   return <>
-    <button type="button" onClick={() => setOpen(true)} className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-[#5c3a24] px-5 py-3 text-sm font-bold text-white shadow-xl hover:bg-[#754a2d]" aria-label={displayButton}>
+    <button type="button" onClick={() => setOpen(true)} className="fixed top-16 right-3 z-40 flex items-center gap-1.5 rounded-full bg-[#5c3a24] px-3.5 py-2 text-xs font-bold text-white shadow-lg hover:bg-[#754a2d] lg:top-auto lg:bottom-5 lg:right-5 lg:gap-2 lg:px-5 lg:py-3 lg:text-sm lg:shadow-xl" aria-label={displayButton}>
       <BookOpen className="h-4 w-4" />{displayButton}
     </button>
     {open && <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#29180f]/45 p-0 backdrop-blur-sm sm:items-center sm:p-5" onClick={() => setOpen(false)}>

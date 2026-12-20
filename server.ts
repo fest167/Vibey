@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
@@ -15,6 +16,7 @@ import type {
 } from './src/types.ts';
 import { computeHardwareActuatorState } from './src/utils/hardwareProtocol.ts';
 import { Esp32SerialBridge } from './server/serialBridge.ts';
+import { normalizeTtsAudioToPcm, wrapPcmAsWavBuffer } from './server/audioNormalizer.ts';
 import { buildDuaKnowledgePrompt, COMPREHENSIVE_DUAS } from './src/data/comprehensiveDuas.ts';
 import {
   normalizeMalayalamForTts,
@@ -994,7 +996,7 @@ async function transcribeWithGemini(
   return cleanTranscriptText(String(interaction.output_text || ''));
 }
 
-async function synthesizeSpeechAudio(
+export async function synthesizeSpeechAudio(
   rawText: string,
   lang: SpeechLanguage,
   voice?: string
@@ -1229,7 +1231,7 @@ async function transcribeWithOpenAi(
   }
 }
 
-async function transcribeSpeechAudio(
+export async function transcribeSpeechAudio(
   audioBase64: string,
   mimeType: string,
   lang: Language
@@ -1418,7 +1420,7 @@ function getLocalFallbackChatReply(
   };
 }
 
-async function runChatCompletion(params: {
+export async function runChatCompletion(params: {
   message: string;
   language: Language;
   kidsMode: boolean;
@@ -1791,6 +1793,65 @@ export function createApiApp(): express.Express {
       broadcastHardware('serial_status', status);
     },
     getLatestSnapshot: () => hardwareState,
+    onAudioComplete: async (pcmBuffer, sampleRate, audioLang) => {
+      const lang: Language = audioLang || hardwareState.language;
+      const kidsMode = hardwareState.kidsMode;
+      let wavBuf: Buffer | null = wrapPcmAsWavBuffer(pcmBuffer, sampleRate, 1, 16);
+      let spkPcm: Buffer | null = null;
+      try {
+        updateHardwareState({ vibeyState: 'thinking', mood: 'standing', language: lang });
+        const wavBase64 = wavBuf.toString('base64');
+        wavBuf = null;
+
+        const stt = await transcribeSpeechAudio(wavBase64, 'audio/wav', lang);
+        const transcript = (stt.text || '').trim();
+        if (!transcript) {
+          updateHardwareState({ vibeyState: 'idle', mood: 'main' });
+          return;
+        }
+
+        const chat = await runChatCompletion({
+          message: transcript.slice(0, 1500),
+          language: lang,
+          kidsMode,
+          history: [],
+        });
+
+        broadcastHardware('serial_turn', {
+          transcript,
+          reply: chat.reply,
+          mood: chat.mood,
+          detectedLanguage: chat.detectedLanguage,
+          timestamp: Date.now(),
+        });
+
+        if (!hardwareState.isMuted) {
+          const tts = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
+          const norm = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
+          spkPcm = norm.pcmBuffer;
+          updateHardwareState({
+            vibeyState: 'talking',
+            mood: chat.mood,
+            language: chat.detectedLanguage,
+            bubbleText: chat.reply,
+          });
+          await serialBridge.streamSpeakerPcm(spkPcm, norm.sampleRate);
+        }
+
+        updateHardwareState({
+          vibeyState: 'idle',
+          mood: chat.mood,
+          language: chat.detectedLanguage,
+          bubbleText: chat.reply,
+        });
+      } catch (err) {
+        console.error('[SERIAL AUDIO] Turn failed:', err instanceof Error ? err.message : err);
+        updateHardwareState({ vibeyState: 'idle', mood: 'sad' });
+      } finally {
+        wavBuf = null;
+        spkPcm = null;
+      }
+    },
   });
 
   app.use('/api/hardware', (_req, res, next) => {
@@ -1818,6 +1879,26 @@ export function createApiApp(): express.Express {
         device: hardwareState.device,
       },
     });
+  });
+
+  app.get('/api/settings/lock-status', (_req, res) => {
+    res.json({
+      lockedByDefault: true,
+      usingDefaultPassword: !(process.env.VIBEY_SETTINGS_PASSWORD || '').trim(),
+    });
+  });
+
+  app.post('/api/settings/verify-password', (req, res) => {
+    const provided = typeof req.body?.password === 'string' ? req.body.password : '';
+    const expected = (process.env.VIBEY_SETTINGS_PASSWORD || '').trim() || 'vibey123';
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    const matches = a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+    if (!matches) {
+      res.status(401).json({ ok: false, error: 'Incorrect settings password.' });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   app.get('/api/hardware/state', (_req, res) => {
@@ -1963,6 +2044,55 @@ export function createApiApp(): express.Express {
       return;
     }
     res.json({ ok: true, status: serialBridge.getStatus() });
+  });
+
+  app.post('/api/hardware/serial/speak', async (req, res) => {
+    if (!serialBridge.getStatus().connected) {
+      res.status(409).json({ error: 'USB serial device is not connected.' });
+      return;
+    }
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const lang: SpeechLanguage =
+      req.body?.language === 'ar' ? 'ar' : req.body?.language === 'ml' ? 'ml' : 'en';
+    if (!text) {
+      res.status(400).json({ error: 'Text is required.' });
+      return;
+    }
+
+    let spkPcm: Buffer | null = null;
+    try {
+      const tts = await synthesizeSpeechAudio(text, lang);
+      const norm = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
+      spkPcm = norm.pcmBuffer;
+      await serialBridge.streamSpeakerPcm(spkPcm, norm.sampleRate);
+      res.json({ ok: true, sampleRate: norm.sampleRate, bytes: spkPcm.length });
+    } catch (err: unknown) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to stream speech to ESP32.',
+      });
+    } finally {
+      spkPcm = null;
+    }
+  });
+
+  app.post('/api/hardware/serial/mic', (req, res) => {
+    if (!serialBridge.getStatus().connected) {
+      res.status(409).json({ error: 'USB serial device is not connected.' });
+      return;
+    }
+    const action = req.body?.action === 'stop' ? 'stop' : 'start';
+    const lang: Language = req.body?.language === 'ml' ? 'ml' : 'en';
+    const sent = serialBridge.sendMicCommand(action, lang);
+    if (!sent) {
+      res.status(409).json({ error: 'Failed to send mic command to ESP32.' });
+      return;
+    }
+    updateHardwareState({
+      vibeyState: action === 'start' ? 'listening' : 'thinking',
+      mood: action === 'start' ? 'listening' : 'standing',
+      language: lang,
+    });
+    res.json({ ok: true, action });
   });
 
   app.post('/api/hardware/converse', async (req, res) => {
@@ -2404,7 +2534,10 @@ async function listenWithFallback(
   throw new Error(`No free port found starting at ${startPort}`);
 }
 
-if (!process.env.VERCEL) {
+const isMainModule =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (!process.env.VERCEL && isMainModule) {
   startServer().catch((err: unknown) => {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'EADDRINUSE') {

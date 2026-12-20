@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ChatMessage,
   DailyReminder,
+  HardwareDeviceInfo,
   Language,
   SerialConnectionStatus,
   TreasuryCategory,
@@ -19,8 +20,20 @@ import {
   speakVibeyText,
   unlockAudioPlayback,
 } from './utils/speech';
-import { publishHardwareState, subscribeHardwareEvents } from './utils/hardwareBridge';
-import { fetchSerialStatus, subscribeSerialStatus } from './utils/serialBridge';
+import {
+  fetchHardwareState,
+  isWirelessDeviceOnline,
+  publishHardwareState,
+  subscribeHardwareEvents,
+  subscribeHardwareState,
+} from './utils/hardwareBridge';
+import {
+  controlSerialMic,
+  fetchSerialStatus,
+  speakOnSerialDevice,
+  subscribeSerialStatus,
+  subscribeSerialTurns,
+} from './utils/serialBridge';
 import type { ComprehensiveDua } from './data/comprehensiveDuas';
 import { MobileInterface } from './components/MobileInterface';
 import { LaptopInterface } from './components/LaptopInterface';
@@ -120,6 +133,10 @@ export default function App() {
   const [treasuryOpen, setTreasuryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [serialStatus, setSerialStatus] = useState<SerialConnectionStatus | null>(null);
+  const serialConnectedRef = useRef(false);
+  serialConnectedRef.current = Boolean(serialStatus?.connected);
+  const [wirelessDevice, setWirelessDevice] = useState<HardwareDeviceInfo | null>(null);
+  const [wirelessNow, setWirelessNow] = useState(() => Date.now());
   const [treasuryItems, setTreasuryItems] = useState<TreasuryItem[]>(() => {
     try {
       const saved = localStorage.getItem(TREASURY_STORAGE_KEY);
@@ -352,6 +369,25 @@ export default function App() {
         } else {
           setVibeyState('idle');
         }
+        return;
+      }
+
+      if (serialConnectedRef.current) {
+        setVibeyState('talking');
+        void speakOnSerialDevice(text, lang)
+          .catch(() => {})
+          .finally(() => {
+            stopAmbient?.();
+            if (happyCelebrate) {
+              setVibeyState('happy');
+              stateTimerRef.current = window.setTimeout(() => {
+                setVibeyState('idle');
+                setMood('main');
+              }, 2200);
+            } else {
+              setVibeyState('idle');
+            }
+          });
         return;
       }
 
@@ -864,6 +900,28 @@ export default function App() {
   const handleToggleMic = useCallback(async () => {
     resetSleepTimer();
 
+    if (serialConnectedRef.current) {
+      if (vibeyState === 'listening') {
+        setVibeyState('thinking');
+        setMood('standing');
+        void controlSerialMic('stop', language).catch(() => {
+          setVibeyState('idle');
+          setMood('main');
+        });
+        return;
+      }
+      if (vibeyState === 'thinking') return;
+      speechCleanupRef.current?.();
+      cancelSpeech();
+      setVibeyState('listening');
+      setMood('listening');
+      void controlSerialMic('start', language).catch(() => {
+        setVibeyState('idle');
+        setMood('main');
+      });
+      return;
+    }
+
     if (vibeyState === 'listening') {
       manualStopRef.current = true;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -1127,7 +1185,48 @@ export default function App() {
 
   useEffect(() => {
     void fetchSerialStatus().then(setSerialStatus).catch(() => {});
-    return subscribeSerialStatus(setSerialStatus);
+    const unsubStatus = subscribeSerialStatus(setSerialStatus);
+    const unsubTurns = subscribeSerialTurns((turn) => {
+      const userMsg: ChatMessage = {
+        id: `esp-user-${turn.timestamp}`,
+        role: 'user',
+        text: turn.transcript,
+        language: turn.detectedLanguage,
+        timestamp: turn.timestamp,
+      };
+      const vibeyMsg: ChatMessage = {
+        id: `esp-vibey-${turn.timestamp}`,
+        role: 'vibey',
+        text: turn.reply,
+        language: turn.detectedLanguage,
+        mood: (turn.mood as VibeyMood) || 'main',
+        timestamp: turn.timestamp + 1,
+      };
+      setMessages((prev) => [...prev, userMsg, vibeyMsg]);
+      setActiveMessageId(vibeyMsg.id);
+      setBubbleText(turn.reply);
+      setMood((turn.mood as VibeyMood) || 'main');
+      setVibeyState('idle');
+    });
+    return () => {
+      unsubStatus();
+      unsubTurns();
+    };
+  }, []);
+
+  useEffect(() => {
+    void fetchHardwareState()
+      .then((snap) => setWirelessDevice(snap.device))
+      .catch(() => {});
+    const unsub = subscribeHardwareState((snap) => {
+      setWirelessDevice(snap.device);
+      setWirelessNow(Date.now());
+    });
+    const timer = window.setInterval(() => setWirelessNow(Date.now()), 5000);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -1191,6 +1290,17 @@ export default function App() {
     [treasuryItems, language]
   );
 
+  const wirelessConnected =
+    Boolean(wirelessDevice?.lastSeenAt) &&
+    wirelessNow - (wirelessDevice?.lastSeenAt ?? 0) < 25000 &&
+    isWirelessDeviceOnline(wirelessDevice);
+  const anyHardwareConnected = Boolean(serialStatus?.connected) || wirelessConnected;
+  const activeHardwareLabel = serialStatus?.connected
+    ? serialStatus.port
+    : wirelessConnected
+      ? wirelessDevice?.deviceId || 'Wi-Fi'
+      : null;
+
   const sharedProps = {
     language,
     onChangeLanguage: handleChangeLanguage,
@@ -1235,8 +1345,8 @@ export default function App() {
     onToggleReminderBookmark: toggleReminderBookmark,
     treasuryCount: visibleTreasuryCount,
     onOpenTreasury: () => setTreasuryOpen(true),
-    hardwareConnected: Boolean(serialStatus?.connected),
-    hardwarePort: serialStatus?.port ?? null,
+    hardwareConnected: anyHardwareConnected,
+    hardwarePort: activeHardwareLabel,
     onOpenSettings: () => setSettingsOpen(true),
   };
 
@@ -1270,6 +1380,13 @@ export default function App() {
         onToggleMute={handleToggleMute}
         serialStatus={serialStatus}
         onSerialStatusChange={setSerialStatus}
+        wirelessDevice={wirelessDevice}
+        wirelessConnected={wirelessConnected}
+        onRefreshWireless={() =>
+          void fetchHardwareState()
+            .then((snap) => setWirelessDevice(snap.device))
+            .catch(() => {})
+        }
       />
     </div>
   );

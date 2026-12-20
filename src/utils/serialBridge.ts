@@ -77,6 +77,67 @@ export async function pingSerialDevice(): Promise<SerialConnectionStatus> {
   return data.status;
 }
 
+export async function speakOnSerialDevice(text: string, language: string): Promise<void> {
+  const res = await fetch('/api/hardware/serial/speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, language }),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'Failed to speak on ESP32.');
+  }
+}
+
+export async function controlSerialMic(
+  action: 'start' | 'stop',
+  language: string
+): Promise<void> {
+  const res = await fetch('/api/hardware/serial/mic', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, language }),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'Failed to control ESP32 microphone.');
+  }
+}
+
+export interface SerialTurnPayload {
+  transcript: string;
+  reply: string;
+  mood: string;
+  detectedLanguage: 'en' | 'ml';
+  timestamp: number;
+}
+
+export function subscribeSerialTurns(
+  onTurn: (turn: SerialTurnPayload) => void
+): () => void {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
+    return () => {};
+  }
+
+  const source = new EventSource('/api/hardware/stream');
+  const listener = (ev: MessageEvent) => {
+    try {
+      const parsed = JSON.parse(String(ev.data)) as SerialTurnPayload;
+      if (parsed && parsed.transcript && parsed.reply) {
+        onTurn(parsed);
+      }
+    } catch {
+      // Ignore malformed turn payloads
+    }
+  };
+
+  source.addEventListener('serial_turn', listener);
+  return () => {
+    source.removeEventListener('serial_turn', listener);
+    source.close();
+  };
+}
+
 export function subscribeSerialStatus(
   onStatus: (status: SerialConnectionStatus) => void
 ): () => void {

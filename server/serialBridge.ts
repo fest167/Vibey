@@ -63,6 +63,7 @@ export interface SerialBridgeCallbacks {
   onHardwareEvent: (event: HardwareEventPayload) => void;
   onStatusChange: (status: SerialConnectionStatus) => void;
   getLatestSnapshot: () => HardwareStateSnapshot;
+  onAudioComplete?: (pcmBuffer: Buffer, sampleRate: number, language?: 'en' | 'ml') => Promise<void>;
 }
 
 export class Esp32SerialBridge {
@@ -83,6 +84,12 @@ export class Esp32SerialBridge {
   private autoConnectTimer: ReturnType<typeof setInterval> | null = null;
   private lastStateSentKey = '';
   private lastStateSentAt = 0;
+  private audioChunks: Buffer[] = [];
+  private audioBytes = 0;
+  private audioSampleRate = 16000;
+  private audioLanguage: 'en' | 'ml' | undefined = undefined;
+  private isCapturingAudio = false;
+  private isStreamingSpeaker = false;
 
   constructor(callbacks: SerialBridgeCallbacks) {
     this.callbacks = callbacks;
@@ -309,14 +316,14 @@ export class Esp32SerialBridge {
       }
       newlineIdx = this.lineBuffer.indexOf('\n');
     }
-    if (this.lineBuffer.length > 2048) {
-      this.lineBuffer = this.lineBuffer.slice(-512);
+    if (this.lineBuffer.length > 16384) {
+      this.lineBuffer = this.lineBuffer.slice(-1024);
     }
   }
 
   private processLine(line: string): void {
-    this.pushLog('in', line);
     if (!line.startsWith('{')) {
+      this.pushLog('in', line);
       this.emitStatus();
       return;
     }
@@ -324,6 +331,52 @@ export class Esp32SerialBridge {
     try {
       const parsed = JSON.parse(line) as Record<string, unknown>;
       const type = typeof parsed.type === 'string' ? parsed.type : '';
+      if (type !== 'audio_chunk') {
+        this.pushLog('in', line);
+      }
+
+      if (type === 'audio_start') {
+        this.audioChunks = [];
+        this.audioBytes = 0;
+        this.audioSampleRate =
+          typeof parsed.sampleRate === 'number' && parsed.sampleRate >= 8000
+            ? parsed.sampleRate
+            : 16000;
+        this.audioLanguage =
+          parsed.language === 'ml' ? 'ml' : parsed.language === 'en' ? 'en' : undefined;
+        this.isCapturingAudio = true;
+        this.emitStatus();
+        return;
+      }
+
+      if (type === 'audio_chunk') {
+        if (!this.isCapturingAudio || typeof parsed.data !== 'string') return;
+        const chunk = Buffer.from(parsed.data, 'base64');
+        if (chunk.length > 0 && this.audioBytes + chunk.length <= 384000) {
+          this.audioChunks.push(chunk);
+          this.audioBytes += chunk.length;
+        }
+        return;
+      }
+
+      if (type === 'audio_end') {
+        const chunks = this.audioChunks;
+        const total = this.audioBytes;
+        const rate = this.audioSampleRate;
+        const lang = this.audioLanguage;
+        this.audioChunks = [];
+        this.audioBytes = 0;
+        this.isCapturingAudio = false;
+        this.emitStatus();
+
+        if (total >= 3200 && chunks.length > 0 && this.callbacks.onAudioComplete) {
+          const merged = Buffer.concat(chunks, total);
+          chunks.length = 0;
+          void this.callbacks.onAudioComplete(merged, rate, lang);
+        }
+        return;
+      }
+
       const deviceId =
         typeof parsed.deviceId === 'string' && parsed.deviceId.trim()
           ? parsed.deviceId.trim().slice(0, 64)
@@ -387,6 +440,70 @@ export class Esp32SerialBridge {
       this.emitStatus();
     }
     return ok;
+  }
+
+  private writeLineAsync(line: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (!this.activePort || !this.activePort.isOpen) {
+        reject(new Error('Serial port is not open.'));
+        return;
+      }
+      this.activePort.write(line, (err) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve();
+      });
+    });
+  }
+
+  public sendMicCommand(action: 'start' | 'stop', language: 'en' | 'ml' = 'en'): boolean {
+    const payload =
+      action === 'start'
+        ? { type: 'mic_start', language }
+        : { type: 'mic_stop' };
+    const ok = this.writeJson(payload);
+    if (ok) {
+      this.pushLog('out', JSON.stringify(payload));
+      this.emitStatus();
+    }
+    return ok;
+  }
+
+  public async streamSpeakerPcm(pcmBuffer: Buffer, sampleRate: number): Promise<void> {
+    if (!this.connected || !this.activePort?.isOpen || pcmBuffer.length === 0) return;
+    if (this.isStreamingSpeaker) return;
+    this.isStreamingSpeaker = true;
+    try {
+      this.pushLog('out', `{"type":"spk_start","sampleRate":${sampleRate},"bytes":${pcmBuffer.length}}`);
+      this.emitStatus();
+      await this.writeLineAsync(
+        `${JSON.stringify({ type: 'spk_start', sampleRate, channels: 1, bitsPerSample: 16 })}\n`
+      );
+
+      const CHUNK_BYTES = 1024;
+      for (let offset = 0; offset < pcmBuffer.length; offset += CHUNK_BYTES) {
+        if (!this.connected || !this.activePort?.isOpen) break;
+        const slice = pcmBuffer.subarray(offset, Math.min(offset + CHUNK_BYTES, pcmBuffer.length));
+        await this.writeLineAsync(
+          `${JSON.stringify({ type: 'spk_chunk', data: slice.toString('base64') })}\n`
+        );
+        const chunkDurationMs = Math.max(
+          8,
+          Math.floor((slice.length / (Math.max(8000, sampleRate) * 2)) * 1000) - 2
+        );
+        await new Promise((r) => setTimeout(r, chunkDurationMs));
+      }
+
+      if (this.connected && this.activePort?.isOpen) {
+        await this.writeLineAsync('{"type":"spk_end"}\n');
+      }
+      this.pushLog('out', '{"type":"spk_end"}');
+      this.emitStatus();
+    } finally {
+      this.isStreamingSpeaker = false;
+    }
   }
 
   public sendState(snapshot: HardwareStateSnapshot, force = false): void {

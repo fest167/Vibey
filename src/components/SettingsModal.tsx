@@ -1,21 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   Activity,
   Baby,
   CheckCircle2,
   Cpu,
+  Eye,
+  EyeOff,
+  Lock,
   Plug,
   PlugZap,
   RefreshCw,
   Settings,
+  Unlock,
   Unplug,
+  Usb,
   Volume2,
   VolumeX,
+  Wifi,
   WifiOff,
   X,
   Zap,
 } from 'lucide-react';
-import type { Language, SerialConnectionStatus, SerialPortOption } from '../types';
+import type {
+  HardwareDeviceInfo,
+  Language,
+  SerialConnectionStatus,
+  SerialPortOption,
+} from '../types';
+import { pingWirelessDevice } from '../utils/hardwareBridge';
 import {
   connectSerialDevice,
   disconnectSerialDevice,
@@ -35,9 +47,14 @@ interface SettingsModalProps {
   onToggleMute: () => void;
   serialStatus: SerialConnectionStatus | null;
   onSerialStatusChange: (status: SerialConnectionStatus) => void;
+  wirelessDevice: HardwareDeviceInfo | null;
+  wirelessConnected: boolean;
+  onRefreshWireless: () => void;
 }
 
-const BAUD_OPTIONS = [115200, 9600, 57600, 230400, 460800];
+const BAUD_OPTIONS = [115200, 921600, 9600, 57600, 230400, 460800];
+const SETTINGS_UNLOCK_KEY = 'vibey_settings_unlocked';
+const WS_URL_STORAGE_KEY = 'vibey_ws_server_url';
 
 export function SettingsModal({
   open,
@@ -50,15 +67,42 @@ export function SettingsModal({
   onToggleMute,
   serialStatus,
   onSerialStatusChange,
+  wirelessDevice,
+  wirelessConnected,
+  onRefreshWireless,
 }: SettingsModalProps) {
   const isMl = language === 'ml';
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && sessionStorage.getItem(SETTINGS_UNLOCK_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [verifyingPassword, setVerifyingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [ports, setPorts] = useState<SerialPortOption[]>([]);
   const [selectedPort, setSelectedPort] = useState<string>('');
-  const [baudRate, setBaudRate] = useState<number>(115200);
+  const [baudRate, setBaudRate] = useState<number>(921600);
   const [loadingPorts, setLoadingPorts] = useState(false);
   const [busyAction, setBusyAction] = useState<'connect' | 'disconnect' | 'ping' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pingSuccess, setPingSuccess] = useState(false);
+  const [connectionMode, setConnectionMode] = useState<'wireless' | 'usb'>('wireless');
+  const [wsServerUrl, setWsServerUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem(WS_URL_STORAGE_KEY) || 'http://localhost:3001';
+    } catch {
+      return 'http://localhost:3001';
+    }
+  });
+  const [wsHealthResult, setWsHealthResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [checkingWs, setCheckingWs] = useState(false);
 
   const loadPorts = async () => {
     setLoadingPorts(true);
@@ -85,7 +129,9 @@ export function SettingsModal({
   useEffect(() => {
     if (!open) return;
     setActionError(null);
+    setPasswordError(null);
     setPingSuccess(false);
+    if (!isUnlocked) return;
     if (serialStatus?.port) {
       setSelectedPort(serialStatus.port);
     }
@@ -93,9 +139,52 @@ export function SettingsModal({
       setBaudRate(serialStatus.baudRate);
     }
     void loadPorts();
-  }, [open]);
+  }, [open, isUnlocked]);
 
   if (!open) return null;
+
+  const handleUnlockSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!passwordInput.trim() || verifyingPassword) return;
+    setVerifyingPassword(true);
+    setPasswordError(null);
+    try {
+      const res = await fetch('/api/settings/verify-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: passwordInput }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setPasswordError(
+          isMl ? 'പാസ്‌വേഡ് തെറ്റാണ്. വീണ്ടും ശ്രമിക്കൂ.' : data.error || 'Incorrect password.'
+        );
+        return;
+      }
+      try {
+        sessionStorage.setItem(SETTINGS_UNLOCK_KEY, '1');
+      } catch {
+        // Ignore storage restrictions
+      }
+      setPasswordInput('');
+      setIsUnlocked(true);
+    } catch {
+      setPasswordError(isMl ? 'പരിശോധിക്കാൻ കഴിഞ്ഞില്ല.' : 'Could not verify password.');
+    } finally {
+      setVerifyingPassword(false);
+    }
+  };
+
+  const handleLockSettings = () => {
+    try {
+      sessionStorage.removeItem(SETTINGS_UNLOCK_KEY);
+    } catch {
+      // Ignore
+    }
+    setPasswordInput('');
+    setPasswordError(null);
+    setIsUnlocked(false);
+  };
 
   const isConnected = Boolean(serialStatus?.connected);
   const displayError = actionError || serialStatus?.lastError || null;
@@ -157,6 +246,61 @@ export function SettingsModal({
     }
   };
 
+  const handleCheckWsServer = async () => {
+    const trimmed = wsServerUrl.trim().replace(/\/+$/, '');
+    if (!trimmed) return;
+    try {
+      localStorage.setItem(WS_URL_STORAGE_KEY, trimmed);
+    } catch {
+      // Ignore storage error
+    }
+    const httpUrl = trimmed
+      .replace(/^wss:\/\//i, 'https://')
+      .replace(/^ws:\/\//i, 'http://')
+      .replace(/\/ws\/audio$/i, '');
+
+    setCheckingWs(true);
+    setWsHealthResult(null);
+    try {
+      const res = await fetch(`${httpUrl}/health`);
+      if (!res.ok) {
+        setWsHealthResult({ ok: false, message: `Server returned HTTP ${res.status}` });
+        return;
+      }
+      const data = (await res.json()) as {
+        ok?: boolean;
+        clients?: number;
+        tokenConfigured?: boolean;
+      };
+      setWsHealthResult({
+        ok: Boolean(data.ok),
+        message: data.ok
+          ? `Online · ${data.clients ?? 0} ESP32 client(s) connected · Token ${
+              data.tokenConfigured ? 'configured' : 'missing'
+            }`
+          : 'Unexpected health response',
+      });
+    } catch {
+      setWsHealthResult({
+        ok: false,
+        message: 'Could not reach WebSocket server /health endpoint.',
+      });
+    } finally {
+      setCheckingWs(false);
+    }
+  };
+
+  const handleWirelessFlash = async () => {
+    setPingSuccess(false);
+    try {
+      await pingWirelessDevice();
+      setPingSuccess(true);
+      setTimeout(() => setPingSuccess(false), 2500);
+    } catch {
+      setActionError('Failed to send wireless flash signal.');
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#2d1a0d]/45 backdrop-blur-sm"
@@ -182,20 +326,240 @@ export function SettingsModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close settings"
-            className="w-9 h-9 rounded-full bg-white hover:bg-[#f6e8d9] border border-[#e6ccb3] flex items-center justify-center text-[#6e452b] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {isUnlocked && (
+              <button
+                type="button"
+                onClick={handleLockSettings}
+                title={isMl ? 'സെറ്റിംഗ്സ് ലോക്ക് ചെയ്യുക' : 'Lock settings'}
+                className="px-3 py-1.5 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] border border-[#e6ccb3] text-xs font-extrabold text-[#6e452b] flex items-center gap-1.5 cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>{isMl ? 'ലോക്ക്' : 'Lock'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close settings"
+              className="w-9 h-9 rounded-full bg-white hover:bg-[#f6e8d9] border border-[#e6ccb3] flex items-center justify-center text-[#6e452b] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Content */}
+        {!isUnlocked ? (
+          <form onSubmit={handleUnlockSubmit} className="p-6 sm:p-8 space-y-4">
+            <div className="flex flex-col items-center text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-300/80 flex items-center justify-center text-amber-800">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-extrabold">
+                {isMl ? 'ക്രമീകരണങ്ങൾ ലോക്ക് ചെയ്തിരിക്കുന്നു' : 'Settings Locked'}
+              </h3>
+              <p className="text-xs text-[#7c553b] max-w-sm">
+                {isMl
+                  ? 'തുടരാൻ വൈബി സെറ്റിംഗ്സ് പാസ്‌വേഡ് നൽകുക.'
+                  : 'Enter the Vibey settings password to access device connections and preferences.'}
+              </p>
+            </div>
+
+            <div className="max-w-sm mx-auto space-y-3">
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder={isMl ? 'പാസ്‌വേഡ് നൽകുക' : 'Enter settings password'}
+                  autoFocus
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-white border border-[#e2c6ab] text-sm font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8b6246] hover:text-[#4b2e1b] p-1 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+
+              {passwordError && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800 text-center">
+                  {passwordError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={!passwordInput.trim() || verifyingPassword}
+                className="w-full py-2.5 rounded-full bg-amber-400 hover:bg-amber-500 text-[#4b2e1b] text-xs font-extrabold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Unlock className="w-4 h-4" />
+                <span>
+                  {verifyingPassword
+                    ? isMl
+                      ? 'പരിശോധിക്കുന്നു...'
+                      : 'Verifying...'
+                    : isMl
+                      ? 'അൺലോക്ക് ചെയ്യുക'
+                      : 'Unlock Settings'}
+                </span>
+              </button>
+            </div>
+          </form>
+        ) : (
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {/* Physical Model Status Card */}
           <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 shadow-xs space-y-4">
+            {/* Mode Switcher: Wireless vs USB */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#f3e3d3]">
+              <div className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3]">
+                <button
+                  type="button"
+                  onClick={() => setConnectionMode('wireless')}
+                  className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full flex items-center gap-1.5 transition-all cursor-pointer ${
+                    connectionMode === 'wireless'
+                      ? 'bg-white text-[#4b2e1b] shadow-xs'
+                      : 'text-[#7c553b] hover:text-[#4b2e1b]'
+                  }`}
+                >
+                  <Wifi className="w-3.5 h-3.5" />
+                  <span>{isMl ? 'വയർലെസ് (Wi-Fi)' : 'Wireless (Wi-Fi / WS)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConnectionMode('usb')}
+                  className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full flex items-center gap-1.5 transition-all cursor-pointer ${
+                    connectionMode === 'usb'
+                      ? 'bg-white text-[#4b2e1b] shadow-xs'
+                      : 'text-[#7c553b] hover:text-[#4b2e1b]'
+                  }`}
+                >
+                  <Usb className="w-3.5 h-3.5" />
+                  <span>{isMl ? 'USB കേബിൾ' : 'USB Cable (COM)'}</span>
+                </button>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                  wirelessConnected || isConnected
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    wirelessConnected || isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'
+                  }`}
+                />
+                {wirelessConnected
+                  ? `Wireless Online (${wirelessDevice?.deviceId || 'ESP32'})`
+                  : isConnected
+                    ? `USB Connected (${serialStatus?.port})`
+                    : isMl
+                      ? 'കണക്റ്റഡ് അല്ല'
+                      : 'Not Connected'}
+              </span>
+            </div>
+
+            {connectionMode === 'wireless' ? (
+              <div className="space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                        wirelessConnected
+                          ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-700 border border-amber-200'
+                      }`}
+                    >
+                      {wirelessConnected ? <Wifi className="w-5 h-5" /> : <WifiOff className="w-5 h-5" />}
+                    </div>
+                    <div>
+                      <div className="text-sm font-extrabold">
+                        {isMl ? 'വയർലെസ് Vibey റോബോട്ട്' : 'Wireless Vibey Robot (Wi-Fi / WebSocket)'}
+                      </div>
+                      <p className="text-xs text-[#7c553b]">
+                        {wirelessConnected
+                          ? `${wirelessDevice?.deviceId || 'vibey-robo-01'}${
+                              wirelessDevice?.firmware ? ` · FW v${wirelessDevice.firmware}` : ''
+                            } · Active`
+                          : 'Power on your ESP32 on the same Wi-Fi or point it to your live server URL'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onRefreshWireless}
+                    className="px-3 py-1.5 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] border border-[#e6ccb3] text-xs font-bold text-[#613f29] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>{isMl ? 'പുതുക്കുക' : 'Refresh'}</span>
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-extrabold uppercase tracking-wide text-[#8b6246] mb-1">
+                    WebSocket Audio Server URL (Render / Railway / Local)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={wsServerUrl}
+                      onChange={(e) => setWsServerUrl(e.target.value)}
+                      placeholder="https://vibey-ws-audio.onrender.com or http://localhost:3001"
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#fffaf3] border border-[#e2c6ab] text-xs font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCheckWsServer}
+                      disabled={checkingWs}
+                      className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#4b2e1b] text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      {checkingWs ? 'Checking...' : 'Check Wireless Server'}
+                    </button>
+                  </div>
+                </div>
+
+                {wsHealthResult && (
+                  <div
+                    className={`rounded-xl px-3 py-2 text-xs font-semibold border ${
+                      wsHealthResult.ok
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                    }`}
+                  >
+                    {wsHealthResult.message}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleWirelessFlash}
+                    className="px-3.5 py-2 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] border border-[#e6ccb3] text-xs font-extrabold text-[#5c3a24] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {pingSuccess ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span className="text-emerald-700">Signal Sent!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Zap className="w-3.5 h-3.5 text-amber-600" />
+                        <span>Ping / Flash Wireless LED</span>
+                      </>
+                    )}
+                  </button>
+                  <span className="text-[11px] text-[#8b6246]">
+                    Website Bridge: <code className="font-mono font-bold">{typeof window !== 'undefined' ? window.location.origin : ''}</code>
+                  </span>
+                </div>
+              </div>
+            ) : (
+            <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div
@@ -209,7 +573,7 @@ export function SettingsModal({
                 </div>
                 <div>
                   <div className="text-sm font-extrabold flex items-center gap-2">
-                    <span>{isMl ? 'ഫിസിക്കൽ മോഡൽ (ESP32)' : 'Physical Vibey Model'}</span>
+                    <span>{isMl ? 'ഫിസിക്കൽ മോഡൽ (ESP32)' : 'USB Serial Device'}</span>
                     <span
                       className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
                         isConnected
@@ -399,6 +763,8 @@ export function SettingsModal({
                 ))}
               </div>
             )}
+            </div>
+            )}
           </section>
 
           {/* Arduino IDE Settings Reference */}
@@ -495,6 +861,7 @@ export function SettingsModal({
             </div>
           </section>
         </div>
+        )}
       </div>
     </div>
   );

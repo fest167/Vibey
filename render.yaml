@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: vibey-ws-audio
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm run start:ws
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: VIBEY_DEVICE_TOKEN
+        sync: false
+      - key: VIBEY_PUBLIC_API_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: GOOGLE_TTS_API_KEY
+        sync: false

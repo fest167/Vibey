@@ -1,5 +1,7 @@
 import type {
+  HardwareDeviceInfo,
   HardwareEventPayload,
+  HardwareStateSnapshot,
   Language,
   VibeyMood,
   VibeyState,
@@ -106,4 +108,51 @@ export function subscribeHardwareEvents(
     source.removeEventListener('hardware_event', listener);
     source.close();
   };
+}
+
+export async function fetchHardwareState(): Promise<HardwareStateSnapshot> {
+  const res = await fetch('/api/hardware/state');
+  if (!res.ok) {
+    throw new Error('Failed to fetch hardware state.');
+  }
+  return (await res.json()) as HardwareStateSnapshot;
+}
+
+export function subscribeHardwareState(
+  onState: (state: HardwareStateSnapshot) => void
+): () => void {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
+    return () => {};
+  }
+
+  const source = new EventSource('/api/hardware/stream');
+  const listener = (ev: MessageEvent) => {
+    try {
+      const parsed = JSON.parse(String(ev.data)) as HardwareStateSnapshot;
+      if (parsed && typeof parsed.updatedAt === 'number') {
+        onState(parsed);
+      }
+    } catch {
+      // Ignore malformed state payloads
+    }
+  };
+
+  source.addEventListener('state', listener);
+  return () => {
+    source.removeEventListener('state', listener);
+    source.close();
+  };
+}
+
+export function isWirelessDeviceOnline(device: HardwareDeviceInfo | null | undefined): boolean {
+  if (!device || !device.lastSeenAt) return false;
+  return Date.now() - device.lastSeenAt < 25000;
+}
+
+export async function pingWirelessDevice(): Promise<void> {
+  await fetch('/api/hardware/state', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ vibeyState: 'happy', mood: 'happy' }),
+  });
 }
