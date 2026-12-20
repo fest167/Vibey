@@ -2148,10 +2148,24 @@ export function createApiApp(): express.Express {
         history,
       });
 
+      const wantWav = body.outputFormat === 'wav' || body.audioFormat === 'wav';
       let audio: { audioBase64: string; mimeType: string } | null = null;
       if (includeAudio && !hardwareState.isMuted) {
         audio = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
+        if (wantWav) {
+          const norm = await normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType);
+          const wavBuf = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
+          audio = { audioBase64: wavBuf.toString('base64'), mimeType: 'audio/wav' };
+        }
       }
+
+      broadcastHardware('serial_turn', {
+        transcript,
+        reply: chat.reply,
+        mood: chat.mood,
+        detectedLanguage: chat.detectedLanguage,
+        timestamp: Date.now(),
+      });
 
       const snapshot = updateHardwareState({
         vibeyState: audio ? 'talking' : 'idle',
@@ -2236,6 +2250,14 @@ export function createApiApp(): express.Express {
 
     try {
       const audio = await synthesizeSpeechAudio(rawText, lang, voice);
+      if (req.query.format === 'wav') {
+        const norm = await normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType);
+        const wavBuf = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
+        res.setHeader('Content-Type', 'audio/wav');
+        res.setHeader('Content-Length', String(wavBuf.length));
+        res.send(wavBuf);
+        return;
+      }
       const buf = Buffer.from(audio.audioBase64, 'base64');
       res.setHeader('Content-Type', audio.mimeType);
       res.setHeader('Content-Length', String(buf.length));

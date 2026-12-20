@@ -1,9 +1,8 @@
 /*
- * Vibey Wi-Fi Physical Robot Firmware — DOIT ESP32 DEVKIT V1
+ * Vibey Wi-Fi Physical Robot Firmware — DOIT ESP32 DEVKIT V1 (No Heartbeat Sensor)
  *
  * Components:
  *   - DOIT ESP32 DEVKIT V1 (connects to Vibey website over Wi-Fi HTTP/HTTPS)
- *   - HW-847 Heartbeat / Pulse Sensor (analog signal on GPIO 34 - ADC1, Wi-Fi safe)
  *   - INMP441 I2S MEMS Microphone (I2S_NUM_0)
  *   - MAX98357A I2S Class-D Speaker Amplifier (I2S_NUM_1)
  *
@@ -15,11 +14,6 @@
  *   Flash Mode:      QIO
  *
  * Wiring:
- *   [HW-847 Heartbeat Sensor]
- *     VCC / + -> 3.3V
- *     GND / - -> GND
- *     S (Out) -> GPIO 34 (ADC1_CH6 - works cleanly with Wi-Fi enabled)
- *
  *   [INMP441 Microphone]
  *     VDD -> 3.3V
  *     GND -> GND
@@ -39,10 +33,11 @@
  *     GPIO 2   -> Onboard Blue LED (automatic)
  *     GPIO 16  -> Left Antenna LED (+ 220 ohm resistor to GND) [optional]
  *     GPIO 17  -> Right Antenna LED (+ 220 ohm resistor to GND) [optional]
- *     GPIO 0   -> Onboard BOOT button (Poke Vibey)
+ *     GPIO 0   -> Onboard BOOT button (Poke Vibey; do not hold while resetting/uploading)
  *     GPIO 14  -> Push-to-Talk Mic Button (to GND; hold to talk, release to send)
  *     GPIO 27  -> Cute Voice Button (to GND) [optional]
  *
+ * Arduino-ESP32 Core 3.x compatible. No ADC / heartbeat-sensor code.
  * Zero third-party Arduino libraries required!
  */
 
@@ -52,17 +47,19 @@
 #include <HTTPClient.h>
 #include <driver/i2s.h>
 #include <mbedtls/base64.h>
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
 
 // ---------------- User Wi-Fi & Website Config ----------------
-static const char* WIFI_SSID        = "vibey";
-static const char* WIFI_PASS        = "12345679";
-// Set to your live Vibey website URL (https://...) OR your PC's local IP (http://192.168.1.100:3000)
+static const char* WIFI_SSID        = "PMSA LAB";
+static const char* WIFI_PASS        = "12345678";
 static const char* VIBEY_SERVER_URL = "https://vibeey.vercel.app";
 static const char* VIBEY_LANGUAGE   = "en"; // "en" or "ml"
 
 // ---------------- Device Identity ----------------
 static const char* DEVICE_ID        = "vibey-robo-01";
-static const char* FIRMWARE_VERSION = "3.0.0";
+static const char* FIRMWARE_VERSION = "3.1.0";
 static const unsigned long SERIAL_BAUD = 115200;
 
 // ---------------- Pin Definitions ----------------
@@ -70,7 +67,6 @@ static const unsigned long SERIAL_BAUD = 115200;
 #define PIN_ANTENNA_LEFT   16
 #define PIN_ANTENNA_RIGHT  17
 
-#define PIN_HW847_SIGNAL   34   // ADC1_CH6 (Wi-Fi safe analog input)
 #define PIN_POKE_BUTTON    0    // Built-in BOOT button
 #define PIN_MIC_BUTTON     14   // Hold to talk, release to send
 #define PIN_CUTE_BUTTON    27   // Press for cute voice greeting
@@ -91,7 +87,7 @@ static const unsigned long SERIAL_BAUD = 115200;
 static const int MIC_SAMPLE_RATE = 16000;
 static const int MAX_RECORD_SECS = 4;
 static const size_t MAX_PCM_BYTES = MIC_SAMPLE_RATE * 2 * MAX_RECORD_SECS;
-static const float SPEAKER_GAIN = 0.75f;
+static const float SPEAKER_GAIN = 1.0f; // Full loud volume for MAX98357A
 
 // ---------------- PWM Setup (ESP32 Core v2 & v3 compatible) ----------------
 static const int PWM_FREQ = 5000;
@@ -137,14 +133,6 @@ unsigned long lastHeartbeatPostMs = 0;
 unsigned long lastStatePollMs = 0;
 unsigned long lastWifiCheckMs = 0;
 
-// HW-847 Heartbeat Sensor State
-float hw847Baseline = 1800.0f;
-bool hw847PulseHigh = false;
-bool hw847FingerDetected = false;
-unsigned long hw847LastBeatMs = 0;
-unsigned long hw847FingerStartMs = 0;
-int currentBpm = 0;
-
 struct ButtonTracker {
   uint8_t pin;
   bool lastStable;
@@ -153,6 +141,9 @@ struct ButtonTracker {
 };
 ButtonTracker btnPoke = { PIN_POKE_BUTTON, HIGH, HIGH, 0 };
 ButtonTracker btnCute = { PIN_CUTE_BUTTON, HIGH, HIGH, 0 };
+
+bool checkButtonPressed(ButtonTracker& btn);
+void updateAntennaLeds();
 
 // ---------------- Lightweight JSON Helpers ----------------
 String extractJsonString(const String& json, const char* key) {
@@ -192,7 +183,7 @@ void applyPatternName(const String& patternStr) {
 // ---------------- HTTP / HTTPS Helper ----------------
 bool beginHttpClient(HTTPClient& http, WiFiClientSecure& secureClient, const String& url) {
   if (url.startsWith("https://")) {
-    secureClient.setInsecure(); // Works with Vercel / cloud HTTPS without cert pinning
+    secureClient.setInsecure();
     return http.begin(secureClient, url);
   }
   return http.begin(url);
@@ -245,54 +236,76 @@ void pollWebState() {
 }
 
 // ---------------- I2S Initialization ----------------
-void initI2SMic() {
-  i2s_config_t micConfig = {
-    .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX),
-    .sample_rate = MIC_SAMPLE_RATE,
-    .bits_per_sample = I2S_BITS_PER_SAMPLE_32BIT,
-    .channel_format = I2S_CHANNEL_FMT_ONLY_LEFT,
-    .communication_format = I2S_COMM_FORMAT_STAND_I2S,
-    .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1,
-    .dma_buf_count = 6,
-    .dma_buf_len = 512,
-    .use_apll = false,
-    .tx_desc_auto_clear = false,
-    .fixed_mclk = 0
-  };
-  i2s_pin_config_t micPins = {
-    .bck_io_num = I2S_MIC_SCK,
-    .ws_io_num = I2S_MIC_WS,
-    .data_out_num = I2S_PIN_NO_CHANGE,
-    .data_in_num = I2S_MIC_SD
-  };
-  i2s_driver_install(I2S_MIC_PORT, &micConfig, 0, NULL);
-  i2s_set_pin(I2S_MIC_PORT, &micPins);
+bool initI2SMic() {
+  i2s_config_t micConfig = {};
+  micConfig.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX);
+  micConfig.sample_rate = MIC_SAMPLE_RATE;
+  micConfig.bits_per_sample = I2S_BITS_PER_SAMPLE_32BIT;
+  micConfig.channel_format = I2S_CHANNEL_FMT_ONLY_LEFT;
+  micConfig.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  micConfig.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
+  micConfig.dma_buf_count = 6;
+  micConfig.dma_buf_len = 256;
+  micConfig.use_apll = false;
+  micConfig.tx_desc_auto_clear = false;
+  micConfig.fixed_mclk = 0;
+
+  i2s_pin_config_t micPins = {};
+  micPins.bck_io_num = I2S_MIC_SCK;
+  micPins.ws_io_num = I2S_MIC_WS;
+  micPins.data_out_num = I2S_PIN_NO_CHANGE;
+  micPins.data_in_num = I2S_MIC_SD;
+
+  esp_err_t err = i2s_driver_install(I2S_MIC_PORT, &micConfig, 0, NULL);
+  if (err != ESP_OK) {
+    Serial.printf("[I2S] Microphone driver install failed: %d\n", (int)err);
+    return false;
+  }
+  err = i2s_set_pin(I2S_MIC_PORT, &micPins);
+  if (err != ESP_OK) {
+    Serial.printf("[I2S] Microphone pin setup failed: %d\n", (int)err);
+    i2s_driver_uninstall(I2S_MIC_PORT);
+    return false;
+  }
   i2s_zero_dma_buffer(I2S_MIC_PORT);
+  Serial.println("[I2S] INMP441 microphone ready.");
+  return true;
 }
 
-void initI2SSpeaker() {
-  i2s_config_t spkConfig = {
-    .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX),
-    .sample_rate = 24000,
-    .bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT,
-    .channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT,
-    .communication_format = I2S_COMM_FORMAT_STAND_I2S,
-    .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1,
-    .dma_buf_count = 8,
-    .dma_buf_len = 512,
-    .use_apll = false,
-    .tx_desc_auto_clear = true,
-    .fixed_mclk = 0
-  };
-  i2s_pin_config_t spkPins = {
-    .bck_io_num = I2S_SPK_BCLK,
-    .ws_io_num = I2S_SPK_LRC,
-    .data_out_num = I2S_SPK_DIN,
-    .data_in_num = I2S_PIN_NO_CHANGE
-  };
-  i2s_driver_install(I2S_SPK_PORT, &spkConfig, 0, NULL);
-  i2s_set_pin(I2S_SPK_PORT, &spkPins);
+bool initI2SSpeaker() {
+  i2s_config_t spkConfig = {};
+  spkConfig.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX);
+  spkConfig.sample_rate = 24000;
+  spkConfig.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
+  spkConfig.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;
+  spkConfig.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  spkConfig.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
+  spkConfig.dma_buf_count = 8;
+  spkConfig.dma_buf_len = 256;
+  spkConfig.use_apll = false;
+  spkConfig.tx_desc_auto_clear = true;
+  spkConfig.fixed_mclk = 0;
+
+  i2s_pin_config_t spkPins = {};
+  spkPins.bck_io_num = I2S_SPK_BCLK;
+  spkPins.ws_io_num = I2S_SPK_LRC;
+  spkPins.data_out_num = I2S_SPK_DIN;
+  spkPins.data_in_num = I2S_PIN_NO_CHANGE;
+
+  esp_err_t err = i2s_driver_install(I2S_SPK_PORT, &spkConfig, 0, NULL);
+  if (err != ESP_OK) {
+    Serial.printf("[I2S] Speaker driver install failed: %d\n", (int)err);
+    return false;
+  }
+  err = i2s_set_pin(I2S_SPK_PORT, &spkPins);
+  if (err != ESP_OK) {
+    Serial.printf("[I2S] Speaker pin setup failed: %d\n", (int)err);
+    i2s_driver_uninstall(I2S_SPK_PORT);
+    return false;
+  }
   i2s_zero_dma_buffer(I2S_SPK_PORT);
+  Serial.println("[I2S] MAX98357A speaker ready.");
+  return true;
 }
 
 // ---------------- WAV Playback & Voice Conversation ----------------
@@ -301,7 +314,8 @@ void writeWavHeader(uint8_t* hdr, uint32_t pcmDataBytes, uint32_t sampleRate) {
   uint32_t byteRate = sampleRate * 2;
   memcpy(hdr + 0, "RIFF", 4);
   memcpy(hdr + 4, &fileSize, 4);
-  memcpy(hdr + 8, "WAVEfmt ", 4);
+  memcpy(hdr + 8, "WAVE", 4);
+  memcpy(hdr + 12, "fmt ", 4);
   uint32_t subchunk1Size = 16;
   uint16_t audioFormat = 1;
   uint16_t numChannels = 1;
@@ -319,6 +333,10 @@ void writeWavHeader(uint8_t* hdr, uint32_t pcmDataBytes, uint32_t sampleRate) {
 }
 
 void playWavBuffer(const uint8_t* wavData, size_t wavLen) {
+  if (i2s_set_clk(I2S_SPK_PORT, 24000, I2S_BITS_PER_SAMPLE_16BIT, I2S_CHANNEL_STEREO) != ESP_OK) {
+    Serial.println("[AUDIO] Speaker I2S is not initialized.");
+    return;
+  }
   if (wavLen < 44 || memcmp(wavData, "RIFF", 4) != 0) {
     Serial.println("[AUDIO] Non-WAV audio received; MAX98357A expects PCM WAV.");
     return;
@@ -329,19 +347,31 @@ void playWavBuffer(const uint8_t* wavData, size_t wavLen) {
   uint16_t bitsPerSample = wavData[34] | (wavData[35] << 8);
 
   if (sampleRate < 8000 || sampleRate > 48000) sampleRate = 24000;
-  if (bitsPerSample != 16) return;
+  if (bitsPerSample != 16 || (channels != 1 && channels != 2)) {
+    Serial.println("[AUDIO] Unsupported WAV format. Expected 16-bit mono/stereo PCM.");
+    return;
+  }
 
   size_t pos = 12;
-  size_t dataOffset = 44;
-  size_t dataSize = wavLen - 44;
+  size_t dataOffset = 0;
+  size_t dataSize = 0;
   while (pos + 8 <= wavLen) {
-    uint32_t chunkSize = wavData[pos + 4] | (wavData[pos + 5] << 8) | (wavData[pos + 6] << 16) | (wavData[pos + 7] << 24);
+    uint32_t chunkSize = (uint32_t)wavData[pos + 4]
+                       | ((uint32_t)wavData[pos + 5] << 8)
+                       | ((uint32_t)wavData[pos + 6] << 16)
+                       | ((uint32_t)wavData[pos + 7] << 24);
+    size_t chunkData = pos + 8;
     if (memcmp(wavData + pos, "data", 4) == 0) {
-      dataOffset = pos + 8;
+      dataOffset = chunkData;
       dataSize = min((size_t)chunkSize, wavLen - dataOffset);
       break;
     }
-    pos += 8 + chunkSize;
+    if ((size_t)chunkSize > wavLen - chunkData) break;
+    pos = chunkData + (size_t)chunkSize + (chunkSize & 1U);
+  }
+  if (dataOffset == 0 || dataSize == 0) {
+    Serial.println("[AUDIO] WAV data chunk not found.");
+    return;
   }
 
   i2s_set_clk(I2S_SPK_PORT, sampleRate, I2S_BITS_PER_SAMPLE_16BIT, I2S_CHANNEL_STEREO);
@@ -360,10 +390,10 @@ void playWavBuffer(const uint8_t* wavData, size_t wavLen) {
       if (channels == 2) {
         right = (int16_t)(wavData[dataOffset + offset + 2] | (wavData[dataOffset + offset + 3] << 8));
       }
-      left = (int16_t)(left * SPEAKER_GAIN);
-      right = (int16_t)(right * SPEAKER_GAIN);
-      stereoOut[outIdx * 2] = left;
-      stereoOut[outIdx * 2 + 1] = right;
+      int32_t lScaled = (int32_t)(left * SPEAKER_GAIN);
+      int32_t rScaled = (int32_t)(right * SPEAKER_GAIN);
+      stereoOut[outIdx * 2] = (int16_t)constrain(lScaled, -32768, 32767);
+      stereoOut[outIdx * 2 + 1] = (int16_t)constrain(rScaled, -32768, 32767);
       outIdx++;
       offset += channels * 2;
     }
@@ -375,50 +405,6 @@ void playWavBuffer(const uint8_t* wavData, size_t wavLen) {
   currentPattern = PATTERN_SOFT_PULSE;
   targetBrightness = 140;
 }
-
-void sendTextToVibeyAndSpeak(const String& textPrompt) {
-  if (WiFi.status() != WL_CONNECTED) return;
-
-  currentPattern = PATTERN_THINKING_CHASE;
-  targetBrightness = 190;
-
-  HTTPClient http;
-  WiFiClientSecure secureClient;
-  String url = String(VIBEY_SERVER_URL) + "/api/hardware/converse";
-  if (!beginHttpClient(http, secureClient, url)) return;
-
-  http.addHeader("Content-Type", "application/json");
-  http.setTimeout(20000);
-
-  String payload = "{\"text\":\"";
-  payload += textPrompt;
-  payload += "\",\"language\":\"";
-  payload += VIBEY_LANGUAGE;
-  payload += "\",\"includeAudio\":true}";
-
-  int code = http.POST(payload);
-  if (code == 200) {
-    String resp = http.getString();
-    String audioB64 = extractJsonString(resp, "audioBase64");
-    if (audioB64.length() > 16) {
-      size_t decodedMax = (audioB64.length() * 3) / 4 + 4;
-      uint8_t* replyWav = (uint8_t*)malloc(decodedMax);
-      if (replyWav) {
-        size_t decodedLen = 0;
-        if (mbedtls_base64_decode(replyWav, decodedMax, &decodedLen,
-                                  (const unsigned char*)audioB64.c_str(), audioB64.length()) == 0) {
-          playWavBuffer(replyWav, decodedLen);
-        }
-        free(replyWav);
-      }
-    }
-  }
-  http.end();
-  currentPattern = PATTERN_SOFT_PULSE;
-  targetBrightness = 140;
-}
-
-void updateAntennaLeds();
 
 void recordAndConverse() {
   if (WiFi.status() != WL_CONNECTED) {
@@ -439,12 +425,13 @@ void recordAndConverse() {
   int32_t raw32[256];
   int16_t* pcmOut = (int16_t*)(wavBuf + 44);
 
+  Serial.println("[MIC] Listening...");
   while (digitalRead(PIN_MIC_BUTTON) == LOW && pcmBytes + 512 <= MAX_PCM_BYTES) {
     size_t bytesRead = 0;
     if (i2s_read(I2S_MIC_PORT, raw32, sizeof(raw32), &bytesRead, 50) == ESP_OK && bytesRead > 0) {
       size_t samples = bytesRead / 4;
       for (size_t i = 0; i < samples && pcmBytes + 2 <= MAX_PCM_BYTES; i++) {
-        int32_t sample = constrain(raw32[i] >> 14, -32768, 32767);
+        int32_t sample = constrain(raw32[i] >> 12, -32768, 32767);
         pcmOut[pcmBytes / 2] = (int16_t)sample;
         pcmBytes += 2;
       }
@@ -484,10 +471,10 @@ void recordAndConverse() {
     http.setTimeout(25000);
 
     String payload = "{\"audioBase64\":\"";
-    payload.reserve(b64OutLen + 128);
+    payload.reserve(b64OutLen + 160);
     payload += b64Buf;
     free(b64Buf);
-    payload += "\",\"mimeType\":\"audio/wav\",\"language\":\"";
+    payload += "\",\"mimeType\":\"audio/wav\",\"outputFormat\":\"wav\",\"language\":\"";
     payload += VIBEY_LANGUAGE;
     payload += "\",\"includeAudio\":true}";
 
@@ -496,7 +483,10 @@ void recordAndConverse() {
 
     if (code == 200) {
       String resp = http.getString();
+      String transcriptText = extractJsonString(resp, "transcript");
       String replyText = extractJsonString(resp, "reply");
+      Serial.print("[YOU] ");
+      Serial.println(transcriptText);
       Serial.print("[VIBEY] ");
       Serial.println(replyText);
 
@@ -531,7 +521,7 @@ void playCuteGreetingOnSpeaker() {
   currentPattern = PATTERN_THINKING_CHASE;
   HTTPClient http;
   WiFiClientSecure secureClient;
-  String url = String(VIBEY_SERVER_URL) + "/api/tts/raw?lang=" + VIBEY_LANGUAGE +
+  String url = String(VIBEY_SERVER_URL) + "/api/tts/raw?format=wav&lang=" + VIBEY_LANGUAGE +
                "&text=Assalamu%20alaikum%20friend!%20Alhamdulillah%20I%20am%20so%20happy%20to%20hear%20you!";
   if (!beginHttpClient(http, secureClient, url)) return;
 
@@ -539,7 +529,7 @@ void playCuteGreetingOnSpeaker() {
   int code = http.GET();
   if (code == 200) {
     int len = http.getSize();
-    if (len > 44 && len < 180000) {
+    if (len > 44 && len < 220000) {
       uint8_t* buf = (uint8_t*)malloc(len);
       if (buf) {
         WiFiClient* stream = http.getStreamPtr();
@@ -551,43 +541,6 @@ void playCuteGreetingOnSpeaker() {
   }
   http.end();
   currentPattern = PATTERN_SOFT_PULSE;
-}
-
-// ---------------- HW-847 Heartbeat Sensor ----------------
-void pollHw847Heartbeat() {
-  int raw = analogRead(PIN_HW847_SIGNAL);
-  hw847Baseline = hw847Baseline * 0.96f + raw * 0.04f;
-  float delta = raw - hw847Baseline;
-  unsigned long now = millis();
-
-  // Detect finger presence when analog signal shifts noticeably from resting noise
-  if (raw > 300 && raw < 3950 && fabsf(delta) > 35.0f) {
-    if (!hw847FingerDetected) {
-      hw847FingerDetected = true;
-      hw847FingerStartMs = now;
-      flashOverrideUntil = now + 500;
-      postHardwareEvent("poke");
-      Serial.println("[HW-847] Finger detected on heartbeat sensor!");
-    }
-  } else if (hw847FingerDetected && (now - hw847LastBeatMs > 3000) && (now - hw847FingerStartMs > 3000)) {
-    hw847FingerDetected = false;
-    currentBpm = 0;
-  }
-
-  // Rising edge peak detection for BPM calculation
-  if (!hw847PulseHigh && delta > 95.0f) {
-    hw847PulseHigh = true;
-    unsigned long ibi = now - hw847LastBeatMs;
-    if (ibi >= 320 && ibi <= 1800) {
-      int instantBpm = (int)(60000UL / ibi);
-      currentBpm = currentBpm == 0 ? instantBpm : (int)(currentBpm * 0.7f + instantBpm * 0.3f);
-      flashOverrideUntil = now + 180; // Blink antenna in sync with heartbeat!
-      Serial.printf("[HW-847] Heartbeat! BPM=%d (raw=%d)\n", currentBpm, raw);
-    }
-    hw847LastBeatMs = now;
-  } else if (hw847PulseHigh && delta < 30.0f) {
-    hw847PulseHigh = false;
-  }
 }
 
 // ---------------- Inputs & LEDs ----------------
@@ -696,14 +649,15 @@ void setup() {
   pinMode(PIN_POKE_BUTTON, INPUT_PULLUP);
   pinMode(PIN_MIC_BUTTON, INPUT_PULLUP);
   pinMode(PIN_CUTE_BUTTON, INPUT_PULLUP);
-  analogReadResolution(12);
 
   setupPwmPin(PIN_ONBOARD_LED);
   setupPwmPin(PIN_ANTENNA_LEFT);
   setupPwmPin(PIN_ANTENNA_RIGHT);
 
-  initI2SMic();
-  initI2SSpeaker();
+  bool micReady = initI2SMic();
+  bool speakerReady = initI2SSpeaker();
+  if (!micReady) Serial.println("[AUDIO] Voice recording is unavailable until the microphone wiring/driver is fixed.");
+  if (!speakerReady) Serial.println("[AUDIO] Voice playback is unavailable until the speaker wiring/driver is fixed.");
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -729,7 +683,6 @@ void setup() {
 
 void loop() {
   ensureWifiConnected();
-  pollHw847Heartbeat();
   pollInputs();
   updateAntennaLeds();
 
