@@ -1,13 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles, UserCheck } from 'lucide-react';
+import { Eye, EyeOff, Lock, ShieldCheck, Sparkles, User, UserCheck } from 'lucide-react';
 import type { AuthUserSession, Language, SiteConfig } from '../types';
-import { signInWithGoogleDrive } from '../utils/googleDriveHistory';
 
 interface AuthScreenProps {
   language: Language;
   onChangeLanguage: (lang: Language) => void;
   siteConfig: SiteConfig;
-  googleClientId: string;
   onAuthenticated: (session: AuthUserSession) => void;
 }
 
@@ -15,10 +13,10 @@ export function AuthScreen({
   language,
   onChangeLanguage,
   siteConfig,
-  googleClientId,
   onAuthenticated,
 }: AuthScreenProps) {
-  const [mode, setMode] = useState<'client' | 'admin'>('client');
+  const [mode, setMode] = useState<'guest' | 'admin'>('guest');
+  const [guestName, setGuestName] = useState('');
   const [adminId, setAdminId] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -28,29 +26,12 @@ export function AuthScreen({
   const isMl = language === 'ml';
   const texts = siteConfig.texts[language];
 
-  const handleGoogleSignIn = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const user = await signInWithGoogleDrive(googleClientId);
-      onAuthenticated({
-        role: 'client',
-        name: user.name,
-        email: user.email,
-        picture: user.picture,
-        googleAccessToken: user.accessToken,
-      });
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : isMl
-            ? 'Gmail ലോഗിൻ പൂർത്തിയാക്കാൻ കഴിഞ്ഞില്ല.'
-            : 'Could not complete Gmail sign-in.'
-      );
-    } finally {
-      setLoading(false);
-    }
+  const handleGuestContinue = (e: FormEvent) => {
+    e.preventDefault();
+    onAuthenticated({
+      role: 'client',
+      name: guestName.trim() || (isMl ? 'ഗസ്റ്റ്' : 'Guest'),
+    });
   };
 
   const handleAdminSubmit = async (e: FormEvent) => {
@@ -142,20 +123,20 @@ export function AuthScreen({
             {texts.subtitle}
           </p>
 
-          {/* Login Mode Switcher */}
+          {/* Login Mode Switcher: Guest vs Admin */}
           <div className="w-full grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3] mt-4">
             <button
               type="button"
               onClick={() => {
-                setMode('client');
+                setMode('guest');
                 setError(null);
               }}
               className={`py-2 text-xs font-extrabold rounded-full flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
-                mode === 'client' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+                mode === 'guest' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
               }`}
             >
-              <Mail className="w-3.5 h-3.5" />
-              <span>{isMl ? 'Gmail ലോഗിൻ' : 'Gmail Access'}</span>
+              <User className="w-3.5 h-3.5" />
+              <span>{isMl ? 'ഗസ്റ്റ് ലോഗിൻ' : 'Guest Login'}</span>
             </button>
             <button
               type="button"
@@ -168,51 +149,46 @@ export function AuthScreen({
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isMl ? 'അഡ്മിൻ' : 'Admin Desk'}</span>
+              <span>{isMl ? 'അഡ്മിൻ' : 'Admin Login'}</span>
             </button>
           </div>
 
-          {mode === 'client' ? (
-            <div className="w-full mt-4 space-y-3">
+          {mode === 'guest' ? (
+            <form onSubmit={handleGuestContinue} className="w-full mt-4 space-y-3 text-left">
               <p
-                className="text-xs leading-relaxed font-semibold"
+                className="text-xs leading-relaxed font-semibold text-center"
                 style={{ color: 'var(--vibey-text-secondary)' }}
               >
                 {isMl
-                  ? 'നിങ്ങളുടെ Gmail വഴി പ്രവേശിക്കൂ. നിങ്ങളുടെ Chat History സുരക്ഷിതമായി Google Drive-ൽ സേവ് ചെയ്യപ്പെടും.'
-                  : 'Sign in with Gmail to chat with VIBEY AI. Your Chat History saves automatically to your own Google Drive.'}
+                  ? 'ഇമെയിൽ ആവശ്യമില്ല! ഗസ്റ്റ് ആയി പ്രവേശിക്കാം — നിങ്ങളുടെ Chat History നിങ്ങളുടെ ഫോണിൽ/ബ്രൗസറിൽ തന്നെ സേവ് ആകും.'
+                  : 'No email needed! Enter as a guest and your Chat History stays saved directly on your phone or device.'}
               </p>
 
-              <button
-                type="button"
-                disabled={loading || !googleClientId}
-                onClick={() => void handleGoogleSignIn()}
-                className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-[#fffaf3] border border-[#e2c6ab] text-[#4b2e1b] text-sm font-extrabold flex items-center justify-center gap-2.5 shadow-sm transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50"
-              >
-                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#EA4335"
-                    d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"
+              <div>
+                <label className="block text-[11px] font-bold mb-1" style={{ color: 'var(--vibey-text-secondary)' }}>
+                  {isMl ? 'നിങ്ങളുടെ പേര് (ഐച്ഛികം)' : 'Your Name (Optional)'}
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-[#8b6246] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    placeholder={isMl ? 'പേര് നൽകൂ (അല്ലെങ്കിൽ ഒഴിച്ചിടൂ)...' : 'Enter name or leave blank...'}
+                    maxLength={40}
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white border border-[#e2c6ab] text-sm font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
-                </svg>
-                <span>
-                  {loading
-                    ? isMl
-                      ? 'കണക്ട് ചെയ്യുന്നു...'
-                      : 'Connecting Gmail...'
-                    : isMl
-                      ? 'Gmail ഉപയോഗിച്ച് തുടരുക'
-                      : 'Continue with Gmail'}
-                </span>
-              </button>
-
-              {!googleClientId && (
-                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-semibold text-amber-900">
-                  Google OAuth Client ID (<code>GOOGLE_CLIENT_ID</code>) is not configured yet.
-                  Admins can set it in Vercel Env Vars or inside Admin Desk → Texts & Content.
                 </div>
-              )}
-            </div>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-[#fde047] via-[#facc15] to-[#f59e0b] hover:brightness-105 text-[#4b2e1b] text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{isMl ? 'വൈബിയുമായി സംസാരിക്കൂ' : 'Continue as Guest'}</span>
+              </button>
+            </form>
           ) : (
             <form onSubmit={handleAdminSubmit} className="w-full mt-4 space-y-2.5 text-left">
               <div>

@@ -905,48 +905,26 @@ export function SettingsModal({
                     </div>
                   </section>
 
-                  {/* Custom AI Assistant Persona Guidance & Google Client ID */}
-                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-3">
-                    <div>
-                      <label className="block text-xs font-extrabold uppercase tracking-wide text-[#8b6246] mb-1">
-                        Islamic AI Assistant Custom Context (Optional)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={draft.assistant.customPersonaNote}
-                        onChange={(e) =>
-                          updateDraft((prev) => ({
-                            ...prev,
-                            assistant: {
-                              ...prev.assistant,
-                              customPersonaNote: e.target.value,
-                            },
-                          }))
-                        }
-                        placeholder="Example: Represent our Islamic learning center warmly and encourage daily Quran reading."
-                        className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-semibold text-[#4b2e1b]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-extrabold uppercase tracking-wide text-[#8b6246] mb-1">
-                        Google OAuth Web Client ID (for Client Gmail & Drive Login)
-                      </label>
-                      <input
-                        type="text"
-                        value={draft.assistant.googleClientId || ''}
-                        onChange={(e) =>
-                          updateDraft((prev) => ({
-                            ...prev,
-                            assistant: {
-                              ...prev.assistant,
-                              googleClientId: e.target.value,
-                            },
-                          }))
-                        }
-                        placeholder="1234567890-abcdef.apps.googleusercontent.com"
-                        className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-mono font-semibold text-[#4b2e1b]"
-                      />
-                    </div>
+                  {/* Custom AI Assistant Persona Guidance */}
+                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-2">
+                    <label className="block text-xs font-extrabold uppercase tracking-wide text-[#8b6246]">
+                      Islamic AI Assistant Custom Context (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={draft.assistant.customPersonaNote}
+                      onChange={(e) =>
+                        updateDraft((prev) => ({
+                          ...prev,
+                          assistant: {
+                            ...prev.assistant,
+                            customPersonaNote: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="Example: Represent our Islamic learning center warmly and encourage daily Quran reading."
+                      className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-semibold text-[#4b2e1b]"
+                    />
                   </section>
                 </>
               )}

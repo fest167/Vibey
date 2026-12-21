@@ -94,9 +94,6 @@ export interface SiteDesignConfig {
 export interface AuthUserSession {
   role: 'client' | 'admin';
   name: string;
-  email?: string;
-  picture?: string;
-  googleAccessToken?: string;
   adminId?: string;
   adminPassword?: string;
 }
@@ -122,7 +119,6 @@ export interface SiteLocalizedTexts {
 
 export interface SiteAssistantConfig {
   customPersonaNote: string;
-  googleClientId?: string;
 }
 
 export interface HeartPdfDocument {

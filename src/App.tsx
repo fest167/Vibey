@@ -29,7 +29,6 @@ import { AuthScreen } from './components/AuthScreen';
 import { getLocalPresetAnswer } from './utils/localPresetAnswers';
 import { buildVibeyTreasuryItems } from './data/vibeyKnowledge';
 import { DEFAULT_SITE_CONFIG, mergeSiteConfig } from './data/siteConfig';
-import { loadChatHistoryFromDrive, saveChatHistoryToDrive } from './utils/googleDriveHistory';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -65,6 +64,29 @@ const TREASURY_STORAGE_KEY = 'vibey_treasury_v1';
 const TREASURY_SEEDED_KEY = 'vibey_treasury_seeded_v1';
 const SITE_CONFIG_STORAGE_KEY = 'vibey_site_config_v1';
 const AUTH_SESSION_STORAGE_KEY = 'vibey_auth_session_v1';
+const GUEST_CHAT_HISTORY_KEY = 'vibey_guest_chat_history_v1';
+
+function loadLocalGuestHistory(): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(GUEST_CHAT_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (m): m is ChatMessage =>
+          Boolean(m) &&
+          typeof m === 'object' &&
+          typeof (m as ChatMessage).id === 'string' &&
+          ((m as ChatMessage).role === 'user' || (m as ChatMessage).role === 'vibey') &&
+          typeof (m as ChatMessage).text === 'string' &&
+          ((m as ChatMessage).language === 'en' || (m as ChatMessage).language === 'ml')
+      )
+      .slice(-200);
+  } catch {
+    return [];
+  }
+}
 
 function applySiteDesignTokens(config: SiteConfig, lang: Language): void {
   if (typeof document === 'undefined') return;
@@ -148,7 +170,7 @@ export default function App() {
   const [talkPulse, setTalkPulse] = useState(0);
   const [missingMlVoiceNote, setMissingMlVoiceNote] = useState(false);
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => loadLocalGuestHistory());
   const [inputValue, setInputValue] = useState('');
 
   const [dailyReminder, setDailyReminder] = useState<DailyReminder | null>(null);
@@ -164,10 +186,6 @@ export default function App() {
     }
     return null;
   });
-  const [googleClientId, setGoogleClientId] = useState('');
-  const [driveSyncStatus, setDriveSyncStatus] = useState<string | null>(null);
-  const driveFileIdRef = useRef<string | null>(null);
-  const driveLoadedRef = useRef(false);
 
   const [treasuryOpen, setTreasuryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1178,27 +1196,12 @@ export default function App() {
     applySiteDesignTokens(siteConfig, language);
   }, [siteConfig, language]);
 
-  // Load Google OAuth Client ID for client Gmail sign-in
-  useEffect(() => {
-    fetch('/api/auth/config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { googleClientId?: string } | null) => {
-        if (data?.googleClientId) {
-          setGoogleClientId(data.googleClientId);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
   // Load and subscribe in real time to Admin-published design & text edits
   useEffect(() => {
     let active = true;
     const applyIncomingConfig = (rawCfg: unknown, persistent?: boolean) => {
       if (!active || !rawCfg) return;
       const merged = mergeSiteConfig(rawCfg);
-      if (merged.assistant.googleClientId) {
-        setGoogleClientId((prev) => prev || merged.assistant.googleClientId || '');
-      }
       setSiteConfig((prev) => {
         if (prev.updatedAt > 0 && merged.updatedAt < prev.updatedAt) {
           return prev;
@@ -1282,68 +1285,22 @@ export default function App() {
     };
   }, [siteConfig.updatedAt]);
 
-  // Load & sync client chat history with user's Google Drive via Gmail OAuth
+  // Save guest chat history locally on user's phone/device
   useEffect(() => {
-    if (!authSession || authSession.role !== 'client' || !authSession.googleAccessToken) {
-      driveLoadedRef.current = false;
-      driveFileIdRef.current = null;
-      setDriveSyncStatus(null);
-      return;
+    if (!authSession || authSession.role !== 'client') return;
+    try {
+      localStorage.setItem(GUEST_CHAT_HISTORY_KEY, JSON.stringify(messages.slice(-200)));
+    } catch {
+      // Ignore storage quota errors
     }
-
-    let active = true;
-    setDriveSyncStatus('Loading Drive...');
-    loadChatHistoryFromDrive(authSession.googleAccessToken)
-      .then(({ fileId, messages: driveMessages }) => {
-        if (!active) return;
-        driveFileIdRef.current = fileId;
-        driveLoadedRef.current = true;
-        if (driveMessages.length > 0) {
-          setMessages(driveMessages);
-        }
-        setDriveSyncStatus('Drive Synced');
-      })
-      .catch(() => {
-        if (!active) return;
-        driveLoadedRef.current = true;
-        setDriveSyncStatus('Drive Ready');
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [authSession]);
-
-  useEffect(() => {
-    if (
-      !authSession ||
-      authSession.role !== 'client' ||
-      !authSession.googleAccessToken ||
-      !driveLoadedRef.current
-    ) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      setDriveSyncStatus('Saving to Drive...');
-      saveChatHistoryToDrive(
-        authSession.googleAccessToken!,
-        messages,
-        driveFileIdRef.current
-      )
-        .then((fileId) => {
-          driveFileIdRef.current = fileId;
-          setDriveSyncStatus('Drive Synced');
-        })
-        .catch(() => {
-          setDriveSyncStatus('Drive Retry Needed');
-        });
-    }, 900);
-
-    return () => window.clearTimeout(timer);
   }, [messages, authSession]);
 
   const handleAuthenticated = useCallback((session: AuthUserSession) => {
+    if (session.role === 'client') {
+      setMessages(loadLocalGuestHistory());
+    } else {
+      setMessages([]);
+    }
     setAuthSession(session);
     try {
       sessionStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
@@ -1357,11 +1314,7 @@ export default function App() {
     cancelSpeech();
     setTreasuryOpen(false);
     setSettingsOpen(false);
-    setMessages([]);
     setAuthSession(null);
-    driveFileIdRef.current = null;
-    driveLoadedRef.current = false;
-    setDriveSyncStatus(null);
     try {
       sessionStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
     } catch {
@@ -1391,9 +1344,6 @@ export default function App() {
       }
       const saved = mergeSiteConfig(data.config ?? nextConfig);
       setSiteConfig(saved);
-      if (saved.assistant.googleClientId) {
-        setGoogleClientId(saved.assistant.googleClientId);
-      }
       const persistent =
         typeof data.persistentStoreConfigured === 'boolean'
           ? data.persistentStoreConfigured
@@ -1467,7 +1417,6 @@ export default function App() {
         language={language}
         onChangeLanguage={handleChangeLanguage}
         siteConfig={siteConfig}
-        googleClientId={googleClientId}
         onAuthenticated={handleAuthenticated}
       />
     );
@@ -1523,8 +1472,11 @@ export default function App() {
     },
     isAdmin,
     userName: authSession.name,
-    userEmail: authSession.email,
-    driveSyncStatus,
+    driveSyncStatus: isAdmin
+      ? null
+      : language === 'ml'
+        ? 'ഫോണിൽ സേവ്'
+        : 'Saved on Device',
     onSignOut: handleSignOut,
   };
 

@@ -138,7 +138,6 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   },
   assistant: {
     customPersonaNote: '',
-    googleClientId: '',
   },
   updatedAt: 0,
 };
@@ -272,10 +271,6 @@ export function mergeSiteConfig(raw: unknown): SiteConfig {
       customPersonaNote:
         typeof rawAssistant.customPersonaNote === 'string'
           ? rawAssistant.customPersonaNote.trim().slice(0, 600)
-          : '',
-      googleClientId:
-        typeof rawAssistant.googleClientId === 'string'
-          ? rawAssistant.googleClientId.trim().slice(0, 200)
           : '',
     },
     updatedAt:

@@ -2058,21 +2058,6 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.get('/api/auth/config', async (_req, res) => {
-    const envClientId = (
-      process.env.GOOGLE_CLIENT_ID ||
-      process.env.VITE_GOOGLE_CLIENT_ID ||
-      ''
-    ).trim();
-    const siteCfg = await loadSiteConfig().catch(() => DEFAULT_SITE_CONFIG);
-    const googleClientId = envClientId || (siteCfg.assistant.googleClientId || '').trim();
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({
-      googleClientId,
-      googleLoginConfigured: Boolean(googleClientId),
-    });
-  });
-
   app.post('/api/auth/admin-login', (req, res) => {
     const adminId = typeof req.body?.adminId === 'string' ? req.body.adminId : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
