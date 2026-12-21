@@ -1928,6 +1928,47 @@ export function createApiApp(): express.Express {
       res.status(400).json({ error: 'Text is required.' });
       return;
     }
+
+    const wsRelayUrl = (process.env.VIBEY_WS_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+    const deviceToken = (process.env.VIBEY_DEVICE_TOKEN || '').trim();
+    if (wsRelayUrl && deviceToken) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
+      try {
+        const relayRes = await fetch(`${wsRelayUrl}/api/speak`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${deviceToken}`,
+          },
+          body: JSON.stringify({ text, language: lang }),
+          signal: controller.signal,
+        });
+        const relayData = (await relayRes.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!relayRes.ok) {
+          res.status(relayRes.status).json({
+            ok: false,
+            error:
+              typeof relayData.error === 'string'
+                ? relayData.error
+                : `Render WS relay returned HTTP ${relayRes.status}`,
+          });
+          return;
+        }
+        updateHardwareState({ vibeyState: 'talking', bubbleText: text });
+        res.json({ ...relayData, relayedToRender: true });
+        return;
+      } catch (err: unknown) {
+        res.status(502).json({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to reach Render WebSocket relay.',
+        });
+        return;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+
     try {
       const audio = await synthesizeSpeechAudio(text, lang);
       const norm = await normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType);

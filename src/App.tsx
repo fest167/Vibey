@@ -137,6 +137,7 @@ export default function App() {
   serialConnectedRef.current = Boolean(serialStatus?.connected);
   const wirelessConnectedRef = useRef(false);
   const [wirelessDevice, setWirelessDevice] = useState<HardwareDeviceInfo | null>(null);
+  const [renderWsOnline, setRenderWsOnline] = useState(false);
   const [wirelessNow, setWirelessNow] = useState(() => Date.now());
   const [treasuryItems, setTreasuryItems] = useState<TreasuryItem[]>(() => {
     try {
@@ -1240,6 +1241,37 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const checkRenderHealth = async () => {
+      try {
+        const saved = localStorage.getItem('vibey_ws_server_url');
+        const base =
+          !saved || saved === 'http://localhost:3001'
+            ? 'https://vibey-clbg.onrender.com'
+            : saved;
+        const httpUrl = base
+          .trim()
+          .replace(/\/+$/, '')
+          .replace(/^wss:\/\//i, 'https://')
+          .replace(/^ws:\/\//i, 'http://')
+          .replace(/\/ws\/audio$/i, '');
+        const res = await fetch(`${httpUrl}/health`);
+        if (!res.ok) {
+          setRenderWsOnline(false);
+          return;
+        }
+        const data = (await res.json()) as { ok?: boolean; clients?: number };
+        setRenderWsOnline(Boolean(data.ok) && Number(data.clients ?? 0) > 0);
+      } catch {
+        setRenderWsOnline(false);
+      }
+    };
+
+    void checkRenderHealth();
+    const healthTimer = window.setInterval(() => void checkRenderHealth(), 12000);
+    return () => window.clearInterval(healthTimer);
+  }, []);
+
+  useEffect(() => {
     return subscribeHardwareEvents((ev) => {
       switch (ev.type) {
         case 'poke':
@@ -1301,9 +1333,10 @@ export default function App() {
   );
 
   const wirelessConnected =
-    Boolean(wirelessDevice?.lastSeenAt) &&
-    wirelessNow - (wirelessDevice?.lastSeenAt ?? 0) < 25000 &&
-    isWirelessDeviceOnline(wirelessDevice);
+    renderWsOnline ||
+    (Boolean(wirelessDevice?.lastSeenAt) &&
+      wirelessNow - (wirelessDevice?.lastSeenAt ?? 0) < 60000 &&
+      isWirelessDeviceOnline(wirelessDevice));
   wirelessConnectedRef.current = wirelessConnected;
   const anyHardwareConnected = Boolean(serialStatus?.connected) || wirelessConnected;
   const activeHardwareLabel = serialStatus?.connected

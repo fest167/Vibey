@@ -8,6 +8,7 @@ import {
   transcribeSpeechAudio,
 } from '../server.ts';
 import type { Language } from '../src/types.ts';
+type RelaySpeechLanguage = Language | 'ar';
 import { computeHardwareActuatorState } from '../src/utils/hardwareProtocol.ts';
 import { normalizeTtsAudioToPcm, wrapPcmAsWavBuffer } from './audioNormalizer.ts';
 
@@ -145,7 +146,7 @@ async function streamNormalizedAudioToDevice(
     channels: 1;
     bitsPerSample: 16;
     mood: string;
-    detectedLanguage: Language;
+    detectedLanguage: RelaySpeechLanguage;
     transcript?: string;
     reply: string;
   }
@@ -347,16 +348,57 @@ function startWsAudioServer(): void {
     );
   }
 
+  const activeClients = new Map<WebSocket, { isAlive: boolean; connectedAt: number; busy: boolean }>();
+
+  const readJsonBody = (req: http.IncomingMessage): Promise<Record<string, unknown>> =>
+    new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let total = 0;
+      req.on('data', (chunk: Buffer) => {
+        total += chunk.length;
+        if (total > 64 * 1024) {
+          reject(new Error('Payload too large'));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        try {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          resolve(raw ? (JSON.parse(raw) as Record<string, unknown>) : {});
+        } catch {
+          reject(new Error('Invalid JSON'));
+        }
+      });
+      req.on('error', reject);
+    });
+
+  const getNewestOpenSocket = (): WebSocket | null => {
+    let best: WebSocket | null = null;
+    let bestTime = -1;
+    for (const [ws, meta] of activeClients.entries()) {
+      if (ws.readyState === WebSocket.OPEN && meta.connectedAt >= bestTime) {
+        best = ws;
+        bestTime = meta.connectedAt;
+      }
+    }
+    return best;
+  };
+
   const httpServer = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Device-Token');
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
       return;
     }
     if (req.url === '/health' || req.url === '/') {
+      const liveCount = Array.from(activeClients.keys()).filter(
+        (client) => client.readyState === WebSocket.OPEN
+      ).length;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
@@ -364,9 +406,87 @@ function startWsAudioServer(): void {
           service: 'vibey-ws-audio',
           wsPath: WS_PATH,
           tokenConfigured: Boolean(getConfiguredDeviceToken()),
-          clients: wss.clients.size,
+          clients: liveCount,
         })
       );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/speak') {
+      const expectedToken = getConfiguredDeviceToken();
+      const providedToken = extractTokenFromRequest(req);
+      if (!expectedToken || !safeTokenEquals(providedToken, expectedToken)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Unauthorized.' }));
+        return;
+      }
+
+      void (async () => {
+        let pcmBuf: Buffer | null = null;
+        try {
+          const body = await readJsonBody(req);
+          const text = typeof body.text === 'string' ? body.text.trim().slice(0, 1500) : '';
+          const lang: RelaySpeechLanguage =
+            body.language === 'ar' ? 'ar' : body.language === 'ml' ? 'ml' : 'en';
+          if (!text) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Text is required.' }));
+            return;
+          }
+
+          const targetWs = getNewestOpenSocket();
+          if (!targetWs) {
+            res.writeHead(409, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'No ESP32 WebSocket client connected.' }));
+            return;
+          }
+
+          const meta = activeClients.get(targetWs);
+          if (meta?.busy) {
+            res.writeHead(409, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'ESP32 is currently playing another reply.' }));
+            return;
+          }
+
+          if (meta) meta.busy = true;
+          try {
+            const tts = await withTimeout(
+              synthesizeSpeechAudio(text, lang),
+              TURN_PROCESSING_TIMEOUT_MS,
+              'Relay TTS'
+            );
+            const normalized = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
+            pcmBuf = normalized.pcmBuffer;
+
+            await streamNormalizedAudioToDevice(targetWs, pcmBuf, {
+              sampleRate: normalized.sampleRate,
+              channels: normalized.channels,
+              bitsPerSample: normalized.bitsPerSample,
+              mood: 'happy',
+              detectedLanguage: lang,
+              reply: text,
+            });
+
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                ok: true,
+                relayed: true,
+                sampleRate: normalized.sampleRate,
+                bytes: pcmBuf.length,
+              })
+            );
+          } finally {
+            if (meta) meta.busy = false;
+            pcmBuf = null;
+          }
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : 'Failed to relay speech to ESP32.';
+          if (!res.headersSent) {
+            res.writeHead(502, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: message }));
+          }
+        }
+      })();
       return;
     }
     res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -407,6 +527,12 @@ function startWsAudioServer(): void {
   });
 
   wss.on('connection', (ws) => {
+    const clientMeta = { isAlive: true, connectedAt: Date.now(), busy: false };
+    activeClients.set(ws, clientMeta);
+    ws.on('pong', () => {
+      clientMeta.isAlive = true;
+    });
+
     const session: DeviceSession = {
       deviceId: 'vibey-esp32',
       language: 'en',
@@ -541,9 +667,11 @@ function startWsAudioServer(): void {
     ws.on('error', (err) => {
       console.error(`[WS] Socket error (${session.deviceId}):`, err.message);
       clearStreamBuffers(session);
+      activeClients.delete(ws);
     });
 
     ws.on('close', () => {
+      activeClients.delete(ws);
       clearStreamBuffers(session);
       if (session.idleTimer) {
         clearTimeout(session.idleTimer);
@@ -552,11 +680,34 @@ function startWsAudioServer(): void {
     });
   });
 
+  // Prune dead/zombie ESP32 sockets so /health clients count stays accurate
+  const keepaliveTimer = setInterval(() => {
+    for (const [ws, meta] of activeClients.entries()) {
+      if (ws.readyState !== WebSocket.OPEN) {
+        activeClients.delete(ws);
+        continue;
+      }
+      if (!meta.isAlive) {
+        activeClients.delete(ws);
+        ws.terminate();
+        continue;
+      }
+      meta.isAlive = false;
+      try {
+        ws.ping();
+      } catch {
+        activeClients.delete(ws);
+        ws.terminate();
+      }
+    }
+  }, 25_000);
+
   httpServer.listen(WS_PORT, '0.0.0.0', () => {
     console.log(`Vibey WebSocket audio server listening on ws://0.0.0.0:${WS_PORT}${WS_PATH}`);
   });
 
   const shutdown = () => {
+    clearInterval(keepaliveTimer);
     for (const client of wss.clients) {
       client.close(1001, 'Server shutting down');
     }

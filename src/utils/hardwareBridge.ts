@@ -146,7 +146,7 @@ export function subscribeHardwareState(
 
 export function isWirelessDeviceOnline(device: HardwareDeviceInfo | null | undefined): boolean {
   if (!device || !device.lastSeenAt) return false;
-  return Date.now() - device.lastSeenAt < 25000;
+  return Date.now() - device.lastSeenAt < 60000;
 }
 
 export async function pingWirelessDevice(): Promise<void> {
