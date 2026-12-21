@@ -227,6 +227,58 @@ export function resampleMonoPcm(
 }
 
 /**
+ * Removes DC offset, boosts quiet TTS speech to a loud, clear target RMS (~7200 / -13 dBFS),
+ * and applies a smooth soft-limiter knee so MAX98357A plays at maximum volume without clipping.
+ */
+export function boostPcmLoudness(pcmBuffer: Buffer): Buffer {
+  const sampleCount = Math.floor(pcmBuffer.length / 2);
+  if (sampleCount < 16) return pcmBuffer;
+
+  let mean = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    mean += pcmBuffer.readInt16LE(i * 2);
+  }
+  mean /= sampleCount;
+
+  let sumSq = 0;
+  let peak = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    const s = pcmBuffer.readInt16LE(i * 2) - mean;
+    const abs = Math.abs(s);
+    if (abs > peak) peak = abs;
+    sumSq += s * s;
+  }
+
+  const rms = Math.sqrt(sumSq / sampleCount);
+  // Leave near-silent buffers alone so noise isn't amplified
+  if (rms < 80 || peak < 300) return pcmBuffer;
+
+  const targetRms = 7600;
+  const maxGain = 4.5;
+  const gain = Math.min(maxGain, Math.max(1.0, targetRms / rms));
+
+  const out = Buffer.allocUnsafe(sampleCount * 2);
+  const fullScale = 32767;
+  const knee = 0.72 * fullScale;
+  const headroom = fullScale - knee;
+
+  for (let i = 0; i < sampleCount; i++) {
+    const x = (pcmBuffer.readInt16LE(i * 2) - mean) * gain;
+    const absX = Math.abs(x);
+    let y = x;
+    if (absX > knee) {
+      const sign = x < 0 ? -1 : 1;
+      const excess = (absX - knee) / headroom;
+      y = sign * (knee + headroom * Math.tanh(excess));
+    }
+    const clamped = Math.max(-32768, Math.min(32767, Math.round(y)));
+    out.writeInt16LE(clamped, i * 2);
+  }
+
+  return out;
+}
+
+/**
  * Encodes 16-bit little-endian mono PCM into ITU-T G.711 u-law (8-bit, 1 byte/sample).
  * At 8000 Hz this is 8000 bytes/sec, fitting cleanly inside 115200 baud USB Serial
  * (11520 bytes/sec) with 44% headroom and zero byte-alignment glitches.

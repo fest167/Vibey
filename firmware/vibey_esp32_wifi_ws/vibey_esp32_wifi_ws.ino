@@ -53,6 +53,7 @@
 #include <ESP_I2S.h>
 #include <mbedtls/base64.h>
 #include <mbedtls/sha1.h>
+#include <Preferences.h>
 #include <math.h>
 #include <string.h>
 
@@ -60,7 +61,7 @@
 
 // ---------------- Device Identity ----------------
 static const char* DEVICE_ID           = "vibey-robo-01";
-static const char* FIRMWARE_VERSION    = "6.0.0-wifi-wss";
+static const char* FIRMWARE_VERSION    = "6.1.0-wifi-wss";
 static const unsigned long SERIAL_BAUD = 115200;
 
 // ---------------- Pin Definitions ----------------
@@ -84,7 +85,7 @@ static const unsigned long SERIAL_BAUD = 115200;
 // ---------------- Audio Settings ----------------
 static const uint32_t MIC_SAMPLE_RATE    = 16000;
 static const uint32_t I2S_SPK_HW_RATE    = 44100; // Verified MAX98357A hardware clock
-static const float    SPEAKER_GAIN       = 1.25f;
+static const float    MAX_SPEAKER_GAIN   = 1.15f; // Paired with server RMS loudness boost + soft limiter
 static const size_t   MIC_FRAME_SAMPLES  = 512;   // 512 samples = 1024 bytes = 32 ms @ 16 kHz
 static const unsigned long MAX_PTT_MS    = 11500; // Keep under server's 12s limit
 static const unsigned long HEARTBEAT_MS  = 20000; // Keeps WS alive cleanly
@@ -107,6 +108,8 @@ enum AntennaPattern {
 
 I2SClass i2sSpk(I2S_NUM_0);
 I2SClass i2sMic(I2S_NUM_1);
+Preferences vibeyPrefs;
+uint8_t speakerVolumePct = 100; // 0..100, persisted in NVS flash
 bool micInitialized     = false;
 bool spkInitialized     = false;
 uint32_t streamInRate   = 24000;
@@ -287,14 +290,48 @@ void playToneHz(float frequencyHz, uint32_t durationMs, int16_t amplitude) {
   }
 }
 
+inline float computeVolumeScale() {
+  if (speakerVolumePct == 0) return 0.0f;
+  float norm = (float)speakerVolumePct / 100.0f;
+  // Gentle perceptual curve: natural mid-range, full MAX clean loudness at 100%
+  return (0.25f * norm + 0.75f * norm * norm) * MAX_SPEAKER_GAIN;
+}
+
+inline int16_t applyGainAndSoftLimit(float x) {
+  const float knee = 24576.0f;   // 75% full scale
+  const float range = 8191.0f;   // remaining headroom to 32767
+  float ax = fabsf(x);
+  if (ax > knee) {
+    float sign = (x < 0.0f) ? -1.0f : 1.0f;
+    x = sign * (knee + range * tanhf((ax - knee) / range));
+  }
+  return (int16_t)constrain((int32_t)x, -32768, 32767);
+}
+
+void setSpeakerVolume(int pct, bool saveToNvs) {
+  int clamped = constrain(pct, 0, 100);
+  speakerVolumePct = (uint8_t)clamped;
+  if (saveToNvs) {
+    vibeyPrefs.begin("vibey", false);
+    vibeyPrefs.putUChar("vol", speakerVolumePct);
+    vibeyPrefs.end();
+  }
+  Serial.printf("[VOL] Speaker volume set to %u%%\n", speakerVolumePct);
+}
+
 void runSpeakerSelfTest() {
   if (!spkInitialized) return;
-  Serial.println("[SPK_TEST] Playing startup chime...");
-  playToneHz(523.25f, 110, 9000);
+  int16_t amp = (int16_t)constrain((int)(16000.0f * ((float)speakerVolumePct / 100.0f)), 0, 22000);
+  Serial.printf("[SPK_TEST] Playing startup chime (vol=%u%%)...\n", speakerVolumePct);
+  if (amp == 0) {
+    Serial.println("[SPK_TEST] DONE (muted)");
+    return;
+  }
+  playToneHz(523.25f, 110, amp);
   writeI2sSilence(25);
-  playToneHz(659.25f, 110, 9000);
+  playToneHz(659.25f, 110, amp);
   writeI2sSilence(25);
-  playToneHz(783.99f, 160, 9500);
+  playToneHz(783.99f, 160, amp);
   writeI2sSilence(100);
   Serial.println("[SPK_TEST] DONE");
 }
@@ -381,6 +418,7 @@ void playMonoPcm(const uint8_t* data, size_t len) {
   if (!spkInitialized || len < 2) return;
   size_t totalSamples = len / 2;
   const float step = (float)streamInRate / (float)I2S_SPK_HW_RATE;
+  const float volScale = computeVolumeScale();
   size_t outCount = 0;
 
   for (size_t i = 0; i < totalSamples; i++) {
@@ -388,7 +426,7 @@ void playMonoPcm(const uint8_t* data, size_t len) {
     float delta = (float)(curSample - prevInSample);
     while (resamplePhase < 1.0f) {
       float interp = (float)prevInSample + delta * resamplePhase;
-      int16_t scaled = (int16_t)constrain((int32_t)(interp * SPEAKER_GAIN), -32768, 32767);
+      int16_t scaled = applyGainAndSoftLimit(interp * volScale);
       spkStereoOut[outCount * 2] = scaled;
       spkStereoOut[outCount * 2 + 1] = scaled;
       outCount++;
@@ -600,7 +638,16 @@ bool wsConnect() {
 void handleWsTextMessage(const String& msg) {
   String type = extractJsonString(msg, "type");
   if (type == "connected") {
-    Serial.println("[WS] Server ready (16kHz 16-bit mono PCM).");
+    int serverVol = extractJsonInt(msg, "volume", -1);
+    if (serverVol >= 0 && serverVol <= 100) {
+      setSpeakerVolume(serverVol, true);
+    }
+    Serial.printf("[WS] Server ready (16kHz 16-bit mono PCM, vol=%u%%).\n", speakerVolumePct);
+    return;
+  }
+  if (type == "set_volume") {
+    int nextVol = extractJsonInt(msg, "volume", speakerVolumePct);
+    setSpeakerVolume(nextVol, true);
     return;
   }
   if (type == "heartbeat_ack" || type == "pong") {
@@ -615,12 +662,16 @@ void handleWsTextMessage(const String& msg) {
   }
   if (type == "audio_start") {
     streamInRate = (uint32_t)constrain(extractJsonInt(msg, "sampleRate", 24000), 8000, 48000);
+    int startVol = extractJsonInt(msg, "volume", -1);
+    if (startVol >= 0 && startVol <= 100) {
+      speakerVolumePct = (uint8_t)startVol;
+    }
     int totalBytes = extractJsonInt(msg, "totalBytes", 0);
     String transcript = extractJsonString(msg, "transcript");
     String reply = extractJsonString(msg, "reply");
     if (transcript.length() > 0) Serial.printf("[YOU] %s\n", transcript.c_str());
     if (reply.length() > 0) Serial.printf("[VIBEY] %s\n", reply.c_str());
-    Serial.printf("[SPK] Playing %d bytes @ %lu Hz\n", totalBytes, (unsigned long)streamInRate);
+    Serial.printf("[SPK] Playing %d bytes @ %lu Hz (vol=%u%%)\n", totalBytes, (unsigned long)streamInRate, speakerVolumePct);
 
     isPlayingAudio = true;
     prevInSample = 0;
@@ -849,12 +900,13 @@ void updateAntennaLeds() {
 }
 
 void printStatus() {
-  Serial.printf("[STATUS] fw=%s mic=%d(port=%d) spk=%d(port=%d) configReady=%d wifi=%d ip=%s ws=%d\n",
+  Serial.printf("[STATUS] fw=%s mic=%d(port=%d) spk=%d(port=%d) vol=%u configReady=%d wifi=%d ip=%s ws=%d\n",
                 FIRMWARE_VERSION,
                 micInitialized ? 1 : 0,
                 (int)i2sMic.getPort(),
                 spkInitialized ? 1 : 0,
                 (int)i2sSpk.getPort(),
+                speakerVolumePct,
                 isConfigReady() ? 1 : 0,
                 WiFi.status() == WL_CONNECTED ? 1 : 0,
                 WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "none",
@@ -898,6 +950,8 @@ void handleSerialCommands() {
         Serial.println("[WS] Requesting cute voice from Render...");
         wsSendText(String("{\"type\":\"cute_voice\",\"deviceId\":\"") + DEVICE_ID +
                    "\",\"language\":\"" + VIBEY_LANGUAGE + "\"}");
+      } else if (serialCmdBuffer.startsWith("vol ")) {
+        setSpeakerVolume(serialCmdBuffer.substring(4).toInt(), true);
       } else if (serialCmdBuffer == "status") printStatus();
       serialCmdBuffer = "";
     } else if (c != '\r' && serialCmdBuffer.length() < 64) {
@@ -911,6 +965,11 @@ void setup() {
   delay(200);
   Serial.println();
   Serial.printf("=== Vibey Wi-Fi WS Robot (%s) ===\n", FIRMWARE_VERSION);
+
+  vibeyPrefs.begin("vibey", true);
+  speakerVolumePct = vibeyPrefs.getUChar("vol", 100);
+  vibeyPrefs.end();
+  if (speakerVolumePct > 100) speakerVolumePct = 100;
 
   pinMode(PIN_BOOT_PTT, INPUT_PULLUP);
   pinMode(PIN_EXT_PTT, INPUT_PULLUP);

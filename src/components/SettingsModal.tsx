@@ -26,7 +26,11 @@ import type {
   SerialConnectionStatus,
   SerialPortOption,
 } from '../types';
-import { pingWirelessDevice } from '../utils/hardwareBridge';
+import {
+  pingWirelessDevice,
+  setWirelessSpeakerVolume,
+  speakOnWirelessDevice,
+} from '../utils/hardwareBridge';
 import {
   connectSerialDevice,
   disconnectSerialDevice,
@@ -102,6 +106,17 @@ export function SettingsModal({
     message: string;
   } | null>(null);
   const [checkingWs, setCheckingWs] = useState(false);
+  const [speakerVolume, setSpeakerVolume] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('vibey_esp32_volume'));
+      if (Number.isFinite(saved) && saved >= 0 && saved <= 100) return Math.round(saved);
+    } catch {
+      // Ignore storage error
+    }
+    return 100;
+  });
+  const [volumeStatus, setVolumeStatus] = useState<string | null>(null);
+  const [testingSpeaker, setTestingSpeaker] = useState(false);
 
   const loadPorts = async () => {
     setLoadingPorts(true);
@@ -270,13 +285,23 @@ export function SettingsModal({
         ok?: boolean;
         clients?: number;
         tokenConfigured?: boolean;
+        volume?: number;
       };
+      if (typeof data.volume === 'number' && data.volume >= 0 && data.volume <= 100) {
+        const synced = Math.round(data.volume);
+        setSpeakerVolume(synced);
+        try {
+          localStorage.setItem('vibey_esp32_volume', String(synced));
+        } catch {
+          // Ignore storage error
+        }
+      }
       setWsHealthResult({
         ok: Boolean(data.ok),
         message: data.ok
           ? `Online · ${data.clients ?? 0} ESP32 client(s) connected · Token ${
               data.tokenConfigured ? 'configured' : 'missing'
-            }`
+            }${typeof data.volume === 'number' ? ` · Vol ${Math.round(data.volume)}%` : ''}`
           : 'Unexpected health response',
       });
     } catch {
@@ -286,6 +311,47 @@ export function SettingsModal({
       });
     } finally {
       setCheckingWs(false);
+    }
+  };
+
+  const applySpeakerVolume = async (nextVol: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
+    setSpeakerVolume(clamped);
+    try {
+      localStorage.setItem('vibey_esp32_volume', String(clamped));
+    } catch {
+      // Ignore storage error
+    }
+    setVolumeStatus('Syncing...');
+    try {
+      const res = await setWirelessSpeakerVolume(clamped);
+      setVolumeStatus(
+        res.notified && res.notified > 0
+          ? `Live on ESP32 (${res.volume}%)`
+          : `Saved on server (${res.volume}%)`
+      );
+      setTimeout(() => setVolumeStatus(null), 2500);
+    } catch (err) {
+      setVolumeStatus(err instanceof Error ? err.message : 'Volume sync failed');
+    }
+  };
+
+  const handleTestEsp32Speaker = async () => {
+    setTestingSpeaker(true);
+    setActionError(null);
+    try {
+      await speakOnWirelessDevice(
+        language === 'ml'
+          ? 'അസ്സലാമു അലൈക്കും! വൈബി സ്പീക്കർ ഇപ്പോൾ വ്യക്തമായി കേൾക്കാം.'
+          : 'Assalamu alaikum! Vibey speaker volume test is loud and clear.',
+        language
+      );
+      setVolumeStatus('Test audio sent to ESP32!');
+      setTimeout(() => setVolumeStatus(null), 3000);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Speaker test failed.');
+    } finally {
+      setTestingSpeaker(false);
     }
   };
 
@@ -533,6 +599,73 @@ export function SettingsModal({
                     {wsHealthResult.message}
                   </div>
                 )}
+
+                <div className="rounded-xl bg-[#fffaf3] border border-[#e6ccb3] p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-extrabold uppercase tracking-wide text-[#8b6246] flex items-center gap-1.5">
+                      {speakerVolume === 0 ? (
+                        <VolumeX className="w-3.5 h-3.5 text-rose-600" />
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5 text-amber-600" />
+                      )}
+                      <span>{isMl ? 'ESP32 സ്പീക്കർ ശബ്ദം' : 'ESP32 Speaker Volume'}</span>
+                    </label>
+                    <span className="text-xs font-extrabold text-[#4b2e1b] tabular-nums">
+                      {speakerVolume}%{speakerVolume === 100 ? ' (MAX)' : speakerVolume === 0 ? ' (Muted)' : ''}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={speakerVolume}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setSpeakerVolume(val);
+                    }}
+                    onMouseUp={(e) => void applySpeakerVolume(Number((e.target as HTMLInputElement).value))}
+                    onTouchEnd={(e) => void applySpeakerVolume(Number((e.target as HTMLInputElement).value))}
+                    onKeyUp={(e) => void applySpeakerVolume(Number((e.target as HTMLInputElement).value))}
+                    className="w-full accent-amber-500 cursor-pointer"
+                    aria-label="ESP32 Speaker Volume"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {[0, 50, 75, 100].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => void applySpeakerVolume(preset)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border cursor-pointer ${
+                            speakerVolume === preset
+                              ? 'bg-amber-400 border-amber-500 text-[#4b2e1b]'
+                              : 'bg-white border-[#e2c6ab] text-[#6e4a31] hover:bg-[#faf1e6]'
+                          }`}
+                        >
+                          {preset === 0 ? 'Mute' : preset === 100 ? '100% Max' : `${preset}%`}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleTestEsp32Speaker()}
+                      disabled={testingSpeaker}
+                      className="px-3 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-[11px] font-extrabold text-emerald-800 cursor-pointer disabled:opacity-50"
+                    >
+                      {testingSpeaker ? 'Sending...' : 'Test Loud Voice'}
+                    </button>
+                  </div>
+                  {volumeStatus && (
+                    <p className="text-[11px] font-semibold text-emerald-700">{volumeStatus}</p>
+                  )}
+                  <p className="text-[11px] text-[#8b6246]">
+                    Hardware MAX gain tip: Connect MAX98357A <code className="font-mono font-bold">GAIN</code> to{' '}
+                    <code className="font-mono font-bold">GND</code> for <strong>12 dB</strong> (or through a{' '}
+                    <strong>100 kΩ resistor</strong> to <code className="font-mono font-bold">GND</code> for{' '}
+                    <strong>15 dB MAX</strong>). Floating is only 9 dB.
+                  </p>
+                </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button

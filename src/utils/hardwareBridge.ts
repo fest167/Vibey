@@ -167,3 +167,30 @@ export async function speakOnWirelessDevice(text: string, language: string): Pro
     throw new Error('Failed to queue speech on wireless ESP32.');
   }
 }
+
+export async function setWirelessSpeakerVolume(volume: number): Promise<{
+  ok: boolean;
+  volume: number;
+  notified?: number;
+}> {
+  const clamped = Math.max(0, Math.min(100, Math.round(volume)));
+  const res = await fetch('/api/hardware/volume', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ volume: clamped }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    volume?: number;
+    notified?: number;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to update ESP32 speaker volume.');
+  }
+  return {
+    ok: Boolean(data.ok),
+    volume: typeof data.volume === 'number' ? data.volume : clamped,
+    notified: data.notified,
+  };
+}

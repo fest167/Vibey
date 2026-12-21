@@ -1994,6 +1994,47 @@ export function createApiApp(): express.Express {
     }
   });
 
+  app.post('/api/hardware/volume', async (req, res) => {
+    const raw = Number(req.body?.volume);
+    if (!Number.isFinite(raw)) {
+      res.status(400).json({ ok: false, error: 'Volume (0-100) is required.' });
+      return;
+    }
+    const volume = Math.max(0, Math.min(100, Math.round(raw)));
+    const wsRelayUrl = (process.env.VIBEY_WS_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+    const deviceToken = (process.env.VIBEY_DEVICE_TOKEN || '').trim();
+    if (!wsRelayUrl || !deviceToken) {
+      res.status(503).json({
+        ok: false,
+        volume,
+        error: 'Render relay env vars (VIBEY_WS_PUBLIC_URL / VIBEY_DEVICE_TOKEN) are not set.',
+      });
+      return;
+    }
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
+    try {
+      const relayRes = await fetch(`${wsRelayUrl}/api/volume`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${deviceToken}`,
+        },
+        body: JSON.stringify({ volume }),
+        signal: controller.signal,
+      });
+      const data = (await relayRes.json().catch(() => ({}))) as Record<string, unknown>;
+      res.status(relayRes.status).json(data);
+    } catch (err: unknown) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update ESP32 volume.',
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  });
+
   app.get('/api/hardware/speech-audio', (_req, res) => {
     if (!pendingSpeechWav || pendingSpeechWav.length < 44) {
       res.status(404).json({ error: 'No pending speech audio.' });

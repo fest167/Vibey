@@ -10,7 +10,7 @@ import {
 import type { Language } from '../src/types.ts';
 type RelaySpeechLanguage = Language | 'ar';
 import { computeHardwareActuatorState } from '../src/utils/hardwareProtocol.ts';
-import { normalizeTtsAudioToPcm, wrapPcmAsWavBuffer } from './audioNormalizer.ts';
+import { boostPcmLoudness, normalizeTtsAudioToPcm, wrapPcmAsWavBuffer } from './audioNormalizer.ts';
 
 const WS_PORT = Number(process.env.WS_PORT || process.env.PORT || 3001);
 const WS_PATH = '/ws/audio';
@@ -138,6 +138,39 @@ async function notifyPublicApiEvent(payload: Record<string, unknown>): Promise<v
   }
 }
 
+async function notifyPublicApiTurn(turn: {
+  transcript: string;
+  reply: string;
+  mood: string;
+  detectedLanguage: Language;
+}): Promise<void> {
+  const baseUrl = (process.env.VIBEY_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+  const token = getConfiguredDeviceToken();
+  if (!baseUrl || !token) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const response = await fetch(`${baseUrl}/api/hardware/turn`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(turn),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      console.warn(`[WS] Public UI turn relay returned HTTP ${response.status}.`);
+    }
+  } catch {
+    // UI sync is best-effort and never blocks speaker playback.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let currentDeviceVolume = 100; // 0..100, default MAX clean loudness
+
 async function streamNormalizedAudioToDevice(
   ws: WebSocket,
   pcmBuffer: Buffer,
@@ -159,6 +192,7 @@ async function streamNormalizedAudioToDevice(
     channels: meta.channels,
     bitsPerSample: meta.bitsPerSample,
     totalBytes: pcmBuffer.length,
+    volume: currentDeviceVolume,
     mood: meta.mood,
     detectedLanguage: meta.detectedLanguage,
     transcript: meta.transcript || '',
@@ -270,7 +304,14 @@ async function processCompletedAudioTurn(ws: WebSocket, session: DeviceSession):
     );
 
     const normalized = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-    normalizedPcm = normalized.pcmBuffer;
+    normalizedPcm = boostPcmLoudness(normalized.pcmBuffer);
+
+    void notifyPublicApiTurn({
+      transcript,
+      reply: chat.reply,
+      mood: chat.mood,
+      detectedLanguage: chat.detectedLanguage,
+    });
 
     const actuator = computeHardwareActuatorState('talking', chat.mood, false);
     void notifyPublicApiState({
@@ -321,7 +362,7 @@ async function handleCuteVoiceRequest(ws: WebSocket, session: DeviceSession): Pr
       'Cute voice TTS'
     );
     const normalized = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-    pcmBuf = normalized.pcmBuffer;
+    pcmBuf = boostPcmLoudness(normalized.pcmBuffer);
 
     await streamNormalizedAudioToDevice(ws, pcmBuf, {
       sampleRate: normalized.sampleRate,
@@ -407,6 +448,7 @@ function startWsAudioServer(): void {
           wsPath: WS_PATH,
           tokenConfigured: Boolean(getConfiguredDeviceToken()),
           clients: liveCount,
+          volume: currentDeviceVolume,
         })
       );
       return;
@@ -455,7 +497,7 @@ function startWsAudioServer(): void {
               'Relay TTS'
             );
             const normalized = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-            pcmBuf = normalized.pcmBuffer;
+            pcmBuf = boostPcmLoudness(normalized.pcmBuffer);
 
             await streamNormalizedAudioToDevice(targetWs, pcmBuf, {
               sampleRate: normalized.sampleRate,
@@ -485,6 +527,46 @@ function startWsAudioServer(): void {
             res.writeHead(502, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: false, error: message }));
           }
+        }
+      })();
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/volume') {
+      const expectedToken = getConfiguredDeviceToken();
+      const providedToken = extractTokenFromRequest(req);
+      if (!expectedToken || !safeTokenEquals(providedToken, expectedToken)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Unauthorized.' }));
+        return;
+      }
+
+      void (async () => {
+        try {
+          const body = await readJsonBody(req);
+          const raw = Number(body.volume);
+          if (!Number.isFinite(raw)) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Volume (0-100) is required.' }));
+            return;
+          }
+          currentDeviceVolume = Math.max(0, Math.min(100, Math.round(raw)));
+          let notified = 0;
+          for (const ws of activeClients.keys()) {
+            if (ws.readyState === WebSocket.OPEN) {
+              sendJson(ws, { type: 'set_volume', volume: currentDeviceVolume });
+              notified += 1;
+            }
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, volume: currentDeviceVolume, notified }));
+        } catch (err: unknown) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : 'Invalid volume request.',
+            })
+          );
         }
       })();
       return;
@@ -553,6 +635,7 @@ function startWsAudioServer(): void {
       channels: EXPECTED_CHANNELS,
       bitsPerSample: EXPECTED_BITS_PER_SAMPLE,
       maxDurationMs: MAX_AUDIO_DURATION_MS,
+      volume: currentDeviceVolume,
     });
 
     ws.on('message', (data, isBinary) => {
