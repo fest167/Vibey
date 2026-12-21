@@ -142,9 +142,14 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
       continue;
     }
 
-    // If overall text contains Malayalam, normalize "Vibey" -> "വൈബി" before script splitting
-    // so Malayalam sentences keep "വൈബി" while remaining English words/names split cleanly to English TTS.
-    const prepared = textHasMalayalam ? normalizeMalayalamForTts(part) : part;
+    // Convert Vibey -> വൈബി only when "Vibey" sits adjacent to Malayalam words,
+    // so English sentences containing "Vibey" stay cleanly spoken by Vibey's English voice.
+    const prepared = textHasMalayalam
+      ? part
+          .replace(/([\u0D00-\u0D7F][^\S\r\n]*)(?:vibey|vibeey)/gi, '$1വൈബി')
+          .replace(/(?:vibey|vibeey)([^\S\r\n]*[\u0D00-\u0D7F])/gi, 'വൈബി$1')
+          .replace(/വിബി/g, 'വൈബി')
+      : part;
     const scriptChunks = prepared.split(LATIN_RUN_REGEX);
 
     for (const rawSub of scriptChunks) {
@@ -165,7 +170,8 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
         chunkLang = textHasMalayalam ? 'ml' : baseLang;
       }
 
-      const pieces = splitLongText(sub, 110, 190, segments.length === 0);
+      const finalChunkText = chunkLang === 'ml' ? normalizeMalayalamForTts(sub) : sub;
+      const pieces = splitLongText(finalChunkText, 110, 190, segments.length === 0);
       for (const piece of pieces) {
         segments.push({ text: piece, lang: chunkLang });
       }

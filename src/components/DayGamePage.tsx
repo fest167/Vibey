@@ -313,7 +313,7 @@ export function DayGamePage({
 
     onSpeakText(
       isMl
-        ? `മാഷാ അല്ലാഹ്! ${scene.transliteration} പൂർത്തിയാക്കി! ${scene.points} നൂർ പോയിന്റുകൾ നേടി.`
+        ? `മാഷാ അല്ലാഹ്! ${scene.arabic}. ${scene.meaningMl}`
         : `MashaAllah! You completed ${scene.titleEn.replace(/^Scene \d+ · /, '')} and earned ${scene.points} Noor points!`,
       language,
       'happy',
@@ -518,7 +518,7 @@ export function DayGamePage({
                 type="button"
                 onClick={() =>
                   onSpeakText(
-                    `${scene.transliteration}. ${isMl ? scene.meaningMl : scene.meaningEn}`,
+                    `${scene.arabic}. ${isMl ? scene.meaningMl : scene.meaningEn}`,
                     language,
                     'reading',
                     false

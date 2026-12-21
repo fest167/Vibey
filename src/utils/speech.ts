@@ -333,8 +333,8 @@ export function speakVibeyText({
       if (segVoice) {
         utterance.voice = segVoice;
       }
-      utterance.pitch = seg.lang === 'ar' ? 1.15 : seg.lang === 'ml' ? 1.4 : 1.5;
-      utterance.rate = seg.lang === 'ar' ? 0.94 : seg.lang === 'ml' ? 1.02 : 1.06;
+      utterance.pitch = seg.lang === 'ar' ? 1.0 : seg.lang === 'ml' ? 1.4 : 1.5;
+      utterance.rate = seg.lang === 'ar' ? 0.92 : seg.lang === 'ml' ? 1.02 : 1.06;
 
       let advanced = false;
       const doneOne = () => {

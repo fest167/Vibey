@@ -273,8 +273,8 @@ export function DewLibraryPage({
                   <button
                     type="button"
                     onClick={() => {
-                      const spoken = card.transliteration
-                        ? `${card.transliteration}. ${isMl ? card.bodyMl : card.bodyEn}`
+                      const spoken = card.arabic
+                        ? `${card.arabic}. ${isMl ? card.bodyMl : card.bodyEn}`
                         : isMl
                           ? card.bodyMl
                           : card.bodyEn;

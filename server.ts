@@ -769,13 +769,13 @@ async function synthesizeWithEdgeTts(
 ): Promise<TtsAudioResult> {
   const voiceName =
     lang === 'ar'
-      ? 'ar-SA-ZariyahNeural'
+      ? 'ar-SA-HamedNeural'
       : lang === 'ml'
         ? 'ml-IN-SobhanaNeural'
         : 'en-US-AnaNeural';
   const prosody =
     lang === 'ar'
-      ? { pitch: '+0%', rate: '-12%' }
+      ? { pitch: '+0%', rate: '-10%' }
       : lang === 'ml'
         ? { pitch: '+18%', rate: '+2%' }
         : { pitch: '+18%', rate: '+4%' };
@@ -1189,12 +1189,12 @@ async function synthesizeWithGemini(
   const isMalayalam = !isArabic && (containsMalayalamScript(text) || lang === 'ml');
 
   const styleAnnotation = isArabic
-    ? 'Beautiful, serene Arabic dua recitation, melodious and clear, with accurate tajweed and respectful tone'
+    ? 'Authentic, crystal-clear Classical Arabic recitation with accurate articulation and natural calm pace'
     : isMalayalam
       ? 'Warm, sweet, cheerful Malayalam speaking tone with natural intonation'
       : 'Cute, cheerful, warm, playful speaking tone';
 
-  const chosenVoice = voice || (isMalayalam ? 'Kore' : 'Puck');
+  const chosenVoice = voice || (isArabic ? 'Orus' : isMalayalam ? 'Kore' : 'Puck');
 
   let interaction;
   try {
@@ -1299,7 +1299,7 @@ async function synthesizeWithGoogleCloudTts(
   const langCode = isArabic ? 'ar-XA' : lang === 'ml' ? 'ml-IN' : 'en-US';
   const voiceName =
     isArabic
-      ? 'ar-XA-Wavenet-A'
+      ? 'ar-XA-Wavenet-B'
       : lang === 'ml'
         ? 'ml-IN-Standard-A'
         : 'en-US-Journey-F';
@@ -1315,8 +1315,8 @@ async function synthesizeWithGoogleCloudTts(
       },
       audioConfig: {
         audioEncoding: 'MP3',
-        speakingRate: 1.0,
-        pitch: 1.2,
+        speakingRate: isArabic ? 0.92 : 1.0,
+        pitch: isArabic ? 0 : 1.2,
       },
     }),
   });
