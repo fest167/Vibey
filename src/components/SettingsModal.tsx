@@ -88,9 +88,13 @@ export function SettingsModal({
   const [connectionMode, setConnectionMode] = useState<'wireless' | 'usb'>('usb');
   const [wsServerUrl, setWsServerUrl] = useState<string>(() => {
     try {
-      return localStorage.getItem(WS_URL_STORAGE_KEY) || 'http://localhost:3001';
+      const saved = localStorage.getItem(WS_URL_STORAGE_KEY);
+      if (!saved || saved === 'http://localhost:3001') {
+        return 'https://vibey-clbg.onrender.com';
+      }
+      return saved;
     } catch {
-      return 'http://localhost:3001';
+      return 'https://vibey-clbg.onrender.com';
     }
   });
   const [wsHealthResult, setWsHealthResult] = useState<{
