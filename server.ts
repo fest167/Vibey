@@ -1862,9 +1862,9 @@ export function createApiApp(): express.Express {
     },
   });
 
-  if (!process.env.VERCEL) {
-    serialBridge.setAutoConnect(true);
-  }
+  // Do not auto-grab COM9 on startup: Wi-Fi firmware (vibey_esp32_wifi_ws.ino) uses Render WSS,
+  // and auto-opening COM9 can hijack Serial Monitor or break wireless routing on localhost.
+  // Users can still connect explicitly via Settings -> USB Cable (COM).
 
   app.use('/api/hardware', (_req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -1967,6 +1967,15 @@ export function createApiApp(): express.Express {
       } finally {
         clearTimeout(timeoutId);
       }
+    }
+
+    if (process.env.VERCEL && (!wsRelayUrl || !deviceToken)) {
+      res.status(503).json({
+        ok: false,
+        error:
+          'Vercel is missing VIBEY_WS_PUBLIC_URL or VIBEY_DEVICE_TOKEN to relay speech to the Render ESP32 server.',
+      });
+      return;
     }
 
     try {
