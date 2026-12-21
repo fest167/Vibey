@@ -1196,7 +1196,13 @@ export default function App() {
     const applyIncomingConfig = (rawCfg: unknown, persistent?: boolean) => {
       if (!active || !rawCfg) return;
       const merged = mergeSiteConfig(rawCfg);
+      if (merged.assistant.googleClientId) {
+        setGoogleClientId((prev) => prev || merged.assistant.googleClientId || '');
+      }
       setSiteConfig((prev) => {
+        if (prev.updatedAt > 0 && merged.updatedAt < prev.updatedAt) {
+          return prev;
+        }
         if (prev.updatedAt === merged.updatedAt && prev.updatedAt !== 0) {
           return prev;
         }
@@ -1385,6 +1391,9 @@ export default function App() {
       }
       const saved = mergeSiteConfig(data.config ?? nextConfig);
       setSiteConfig(saved);
+      if (saved.assistant.googleClientId) {
+        setGoogleClientId(saved.assistant.googleClientId);
+      }
       const persistent =
         typeof data.persistentStoreConfigured === 'boolean'
           ? data.persistentStoreConfigured

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -94,14 +94,17 @@ export function SettingsModal({
   const [statusMessage, setStatusMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [showImportBox, setShowImportBox] = useState(false);
   const [importJsonText, setImportJsonText] = useState('');
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    setDraft(siteConfig);
-    setEditLang(language);
-    setStatusMessage(null);
-    setPasswordError(null);
-    setShowImportBox(false);
+    if (open && !wasOpenRef.current) {
+      setDraft(siteConfig);
+      setEditLang(language);
+      setStatusMessage(null);
+      setPasswordError(null);
+      setShowImportBox(false);
+    }
+    wasOpenRef.current = open;
   }, [open, siteConfig, language]);
 
   if (!open) return null;
@@ -291,7 +294,7 @@ export function SettingsModal({
         className="absolute inset-0 cursor-default"
       />
 
-      <div className="relative z-10 w-full max-w-3xl max-h-[90vh] bg-[#fffaf4] rounded-3xl border border-[#ebd2bc] shadow-2xl flex flex-col overflow-hidden text-[#4b2e1b]">
+      <div className="relative z-10 w-full max-w-3xl max-h-[90dvh] bg-[#fffaf4] rounded-3xl border border-[#ebd2bc] shadow-2xl flex flex-col overflow-hidden text-[#4b2e1b]">
         {/* Header */}
         <div className="shrink-0 px-5 py-4 border-b border-[#f0dcc9] flex items-center justify-between bg-white/85">
           <div className="flex items-center gap-2.5">
@@ -449,7 +452,7 @@ export function SettingsModal({
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 vibey-scroll">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 vibey-scroll">
               {showImportBox && (
                 <div className="rounded-2xl bg-white border border-[#e2c6ab] p-3.5 space-y-2">
                   <textarea
@@ -902,26 +905,48 @@ export function SettingsModal({
                     </div>
                   </section>
 
-                  {/* Custom AI Assistant Persona Guidance */}
-                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-2">
-                    <label className="block text-xs font-extrabold uppercase tracking-wide text-[#8b6246]">
-                      Islamic AI Assistant Custom Context (Optional)
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={draft.assistant.customPersonaNote}
-                      onChange={(e) =>
-                        updateDraft((prev) => ({
-                          ...prev,
-                          assistant: {
-                            ...prev.assistant,
-                            customPersonaNote: e.target.value,
-                          },
-                        }))
-                      }
-                      placeholder="Example: Represent our Islamic learning center warmly and encourage daily Quran reading."
-                      className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-semibold text-[#4b2e1b]"
-                    />
+                  {/* Custom AI Assistant Persona Guidance & Google Client ID */}
+                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-3">
+                    <div>
+                      <label className="block text-xs font-extrabold uppercase tracking-wide text-[#8b6246] mb-1">
+                        Islamic AI Assistant Custom Context (Optional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={draft.assistant.customPersonaNote}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            assistant: {
+                              ...prev.assistant,
+                              customPersonaNote: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="Example: Represent our Islamic learning center warmly and encourage daily Quran reading."
+                        className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-semibold text-[#4b2e1b]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-extrabold uppercase tracking-wide text-[#8b6246] mb-1">
+                        Google OAuth Web Client ID (for Client Gmail & Drive Login)
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.assistant.googleClientId || ''}
+                        onChange={(e) =>
+                          updateDraft((prev) => ({
+                            ...prev,
+                            assistant: {
+                              ...prev.assistant,
+                              googleClientId: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="1234567890-abcdef.apps.googleusercontent.com"
+                        className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-mono font-semibold text-[#4b2e1b]"
+                      />
+                    </div>
                   </section>
                 </>
               )}

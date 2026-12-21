@@ -2058,12 +2058,14 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.get('/api/auth/config', (_req, res) => {
-    const googleClientId = (
+  app.get('/api/auth/config', async (_req, res) => {
+    const envClientId = (
       process.env.GOOGLE_CLIENT_ID ||
       process.env.VITE_GOOGLE_CLIENT_ID ||
       ''
     ).trim();
+    const siteCfg = await loadSiteConfig().catch(() => DEFAULT_SITE_CONFIG);
+    const googleClientId = envClientId || (siteCfg.assistant.googleClientId || '').trim();
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       googleClientId,

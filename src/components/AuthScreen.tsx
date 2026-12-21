@@ -208,8 +208,8 @@ export function AuthScreen({
 
               {!googleClientId && (
                 <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-semibold text-amber-900">
-                  Google OAuth Client ID (<code>GOOGLE_CLIENT_ID</code>) is not configured on the
-                  server yet.
+                  Google OAuth Client ID (<code>GOOGLE_CLIENT_ID</code>) is not configured yet.
+                  Admins can set it in Vercel Env Vars or inside Admin Desk → Texts & Content.
                 </div>
               )}
             </div>

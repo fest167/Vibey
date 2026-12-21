@@ -122,6 +122,7 @@ export interface SiteLocalizedTexts {
 
 export interface SiteAssistantConfig {
   customPersonaNote: string;
+  googleClientId?: string;
 }
 
 export interface HeartPdfDocument {
