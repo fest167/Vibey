@@ -1243,18 +1243,10 @@ export default function App() {
   useEffect(() => {
     const checkRenderHealth = async () => {
       try {
-        const isLocalHost =
-          typeof window !== 'undefined' &&
-          (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-        const defaultUrl = isLocalHost
-          ? 'http://localhost:3001'
-          : 'https://vibey-clbg.onrender.com';
         const saved = localStorage.getItem('vibey_ws_server_url');
         const base =
-          !saved ||
-          (isLocalHost && saved === 'https://vibey-clbg.onrender.com') ||
-          (!isLocalHost && saved === 'http://localhost:3001')
-            ? defaultUrl
+          !saved || saved === 'http://localhost:3001'
+            ? 'https://vibey-clbg.onrender.com'
             : saved;
         const httpUrl = base
           .trim()
