@@ -91,9 +91,29 @@ export interface SiteDesignConfig {
   showFooterCredit: boolean;
 }
 
+export type AppPage = 'home' | 'game' | 'dew' | 'values';
+
+export interface UserGameProgress {
+  date: string;
+  completedScenes: string[];
+  points: number;
+}
+
+export type UserValueChecks = Record<string, string[]>;
+
+export interface DewPdfItem {
+  id: string;
+  title: string;
+  language: string;
+  summary: string;
+  content: string;
+}
+
 export interface AuthUserSession {
   role: 'client' | 'admin';
   name: string;
+  username?: string;
+  pin?: string;
   adminId?: string;
   adminPassword?: string;
 }

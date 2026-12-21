@@ -178,13 +178,29 @@ type DailyReminderCacheEntry = {
 
 const SITE_CONFIG_KEY = 'vibey_site_config_v1';
 const HEART_PDFS_KEY = 'vibey_heart_pdfs_v1';
+const USERS_KEY = 'vibey_users_v1';
 const LOCAL_SITE_CONFIG_PATH = path.resolve(__dirname, 'data', 'siteConfig.json');
 const LOCAL_HEART_PDFS_PATH = path.resolve(__dirname, 'data', 'heartPdfs.json');
+const LOCAL_USERS_PATH = path.resolve(__dirname, 'data', 'users.json');
 let memorySiteConfig: SiteConfig | null = null;
 let memorySiteConfigLoadedAt = 0;
 let memoryHeartPdfs: HeartPdfDocument[] | null = null;
 let memoryHeartPdfsLoadedAt = 0;
+let memoryUsers: Record<string, StoredUserRecord> | null = null;
+let memoryUsersLoadedAt = 0;
 const siteConfigSseClients = new Set<express.Response>();
+
+interface StoredUserRecord {
+  username: string;
+  displayName: string;
+  pinSalt: string;
+  pinHash: string;
+  messages: unknown[];
+  valueChecks: Record<string, string[]>;
+  gameProgress: { date: string; completedScenes: string[]; points: number };
+  createdAt: number;
+  updatedAt: number;
+}
 
 function broadcastSiteConfig(config: SiteConfig): void {
   const payload = `event: site_config\ndata: ${JSON.stringify({
@@ -437,6 +453,100 @@ async function saveHeartPdfs(nextList: HeartPdfDocument[]): Promise<HeartPdfDocu
   }
 
   return cleaned;
+}
+
+function hashUserPin(salt: string, pin: string): string {
+  return crypto.createHash('sha256').update(`${salt}:${pin}`).digest('hex');
+}
+
+function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+async function loadUsersMap(): Promise<Record<string, StoredUserRecord>> {
+  const kv = getKvRestCredentials();
+  if (memoryUsers && (!kv || Date.now() - memoryUsersLoadedAt < 1500)) {
+    return memoryUsers;
+  }
+
+  if (kv) {
+    try {
+      const res = await fetch(`${kv.url}/get/${USERS_KEY}`, {
+        headers: { Authorization: `Bearer ${kv.token}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { result?: string | null };
+        if (typeof data.result === 'string' && data.result.trim()) {
+          const parsed = JSON.parse(data.result) as Record<string, StoredUserRecord>;
+          if (parsed && typeof parsed === 'object') {
+            memoryUsers = parsed;
+            memoryUsersLoadedAt = Date.now();
+            return memoryUsers;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[USERS] KV load failed:', err);
+    }
+  }
+
+  try {
+    if (fs.existsSync(LOCAL_USERS_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(LOCAL_USERS_PATH, 'utf8')) as Record<
+        string,
+        StoredUserRecord
+      >;
+      if (parsed && typeof parsed === 'object') {
+        memoryUsers = parsed;
+        memoryUsersLoadedAt = Date.now();
+        return memoryUsers;
+      }
+    }
+  } catch (err) {
+    console.warn('[USERS] Local file load failed:', err);
+  }
+
+  memoryUsers = {};
+  memoryUsersLoadedAt = Date.now();
+  return memoryUsers;
+}
+
+async function saveUsersMap(users: Record<string, StoredUserRecord>): Promise<void> {
+  memoryUsers = users;
+  memoryUsersLoadedAt = Date.now();
+
+  const kv = getKvRestCredentials();
+  if (kv) {
+    const res = await fetch(`${kv.url}/set/${USERS_KEY}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(JSON.stringify(users)),
+    });
+    if (!res.ok) {
+      throw new Error(`KV user save failed (HTTP ${res.status})`);
+    }
+  }
+
+  if (!process.env.VERCEL) {
+    fs.mkdirSync(path.dirname(LOCAL_USERS_PATH), { recursive: true });
+    fs.writeFileSync(LOCAL_USERS_PATH, JSON.stringify(users, null, 2), 'utf8');
+  }
+}
+
+function detectInputLanguageServer(text: string, fallback: Language = 'en'): Language {
+  if (containsMalayalamScript(text)) return 'ml';
+  if (
+    /\b(entha|enthaan|enthu|aanu|aano|alle|pattumo|parayoo|parayu|cheyy|ningal|njan|ente|ninne|ninte|ara|aara|sukham|malayalam|malayalathil|vaibi|vibey)\b/i.test(
+      text
+    ) &&
+    /\b(nee|njan|entha|paray|malayalam|malayalathil|aanu|aano|alle|cheyy|ningal|ninte)\b/i.test(text)
+  ) {
+    return 'ml';
+  }
+  return containsLatinLetters(text) ? 'en' : fallback;
 }
 
 function isLikelyGarbledPdfText(text: string): boolean {
@@ -1283,7 +1393,7 @@ async function transcribeWithElevenLabs(
   key: string,
   audioBuffer: Buffer,
   mimeType: string,
-  lang: Language
+  lang: Language | 'auto'
 ): Promise<string> {
   if (exhaustedElevenLabsKeys.has(key)) {
     throw Object.assign(new Error('ElevenLabs quota exhausted'), { status: 402 });
@@ -1296,7 +1406,9 @@ async function transcribeWithElevenLabs(
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(audioBuffer)], { type: cleanMime }), `speech.${ext}`);
     form.append('model_id', 'scribe_v1');
-    form.append('language_code', lang === 'ml' ? 'mal' : 'eng');
+    if (lang !== 'auto') {
+      form.append('language_code', lang === 'ml' ? 'mal' : 'eng');
+    }
 
     const res = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
       method: 'POST',
@@ -1337,12 +1449,59 @@ async function transcribeWithElevenLabs(
 async function transcribeWithGemini(
   audioBase64: string,
   mimeType: string,
-  lang: 'en' | 'ml'
-): Promise<string> {
+  lang: 'en' | 'ml' | 'auto'
+): Promise<{ text: string; detectedLanguage: Language }> {
   if (!geminiAudioAi) {
     throw new Error('No audio transcription fallback available');
   }
   const cleanMime = normalizeAudioMimeType(mimeType);
+  if (lang === 'auto') {
+    const interaction = await geminiAudioAi.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: [
+        {
+          type: 'audio',
+          data: audioBase64,
+          mime_type: cleanMime,
+        },
+        {
+          type: 'text',
+          text: 'Listen to this audio carefully. The user may be speaking Malayalam OR English (or short Arabic greetings/duas). If spoken in Malayalam, transcribe strictly in Malayalam script (മലയാളം) and set detectedLanguage to "ml". If spoken in English, transcribe in English and set detectedLanguage to "en". If only silence/noise, return empty text. Return strictly a JSON object {"text": "...", "detectedLanguage": "en" | "ml"}.',
+        },
+      ],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            text: { type: 'string' },
+            detectedLanguage: { type: 'string', enum: ['en', 'ml'] },
+          },
+          required: ['text', 'detectedLanguage'],
+        },
+      },
+      store: false,
+    });
+    const rawOut = String(interaction.output_text || '').trim();
+    try {
+      const parsed = JSON.parse(extractJsonObject(rawOut)) as {
+        text?: string;
+        detectedLanguage?: string;
+      };
+      const clean = cleanTranscriptText(String(parsed.text || ''));
+      const detected: Language =
+        containsMalayalamScript(clean) || parsed.detectedLanguage === 'ml' ? 'ml' : 'en';
+      return { text: clean, detectedLanguage: detected };
+    } catch {
+      const clean = cleanTranscriptText(rawOut);
+      return {
+        text: clean,
+        detectedLanguage: containsMalayalamScript(clean) ? 'ml' : 'en',
+      };
+    }
+  }
+
   // gemini-3.5-transcribe outputs Devanagari for Malayalam speech; use gemini-3.5-flash-lite for accurate Malayalam script.
   const model = lang === 'ml' ? 'gemini-3.5-flash-lite' : 'gemini-3.5-transcribe';
   const interaction = await geminiAudioAi.interactions.create({
@@ -1363,7 +1522,10 @@ async function transcribeWithGemini(
     ],
     store: false,
   });
-  return cleanTranscriptText(String(interaction.output_text || ''));
+  return {
+    text: cleanTranscriptText(String(interaction.output_text || '')),
+    detectedLanguage: lang,
+  };
 }
 
 export async function synthesizeSpeechAudio(
@@ -1571,14 +1733,16 @@ async function transcribeWithOpenAi(
   key: string,
   audioBuffer: Buffer,
   mimeType: string,
-  lang: Language
+  lang: Language | 'auto'
 ): Promise<string> {
   const cleanMime = normalizeAudioMimeType(mimeType);
   const ext = extensionForMime(cleanMime);
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(audioBuffer)], { type: cleanMime }), `speech.${ext}`);
   form.append('model', 'whisper-1');
-  form.append('language', lang === 'ml' ? 'ml' : 'en');
+  if (lang !== 'auto') {
+    form.append('language', lang === 'ml' ? 'ml' : 'en');
+  }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 15000);
@@ -1604,7 +1768,7 @@ async function transcribeWithOpenAi(
 export async function transcribeSpeechAudio(
   audioBase64: string,
   mimeType: string,
-  lang: Language
+  lang: Language | 'auto'
 ): Promise<{ text: string; detectedLanguage: Language }> {
   const vibeyLsKey = getVibeyLsKey();
   const openAiKey = getOpenAiKey();
@@ -1616,7 +1780,9 @@ export async function transcribeSpeechAudio(
     try {
       const elText = await transcribeWithElevenLabs(vibeyLsKey, buf, mimeType, lang);
       if (elText && (lang !== 'ml' || containsMalayalamScript(elText))) {
-        return { text: elText, detectedLanguage: lang };
+        const detected: Language =
+          lang === 'auto' ? detectInputLanguageServer(elText, 'en') : lang;
+        return { text: elText, detectedLanguage: detected };
       }
     } catch (elErr) {
       lastErr = elErr;
@@ -1627,9 +1793,8 @@ export async function transcribeSpeechAudio(
 
   if (geminiAudioAi) {
     try {
-      text = await transcribeWithGemini(audioBase64, mimeType, lang);
-      // Clear any earlier provider error (e.g. ElevenLabs quota_exceeded) once Gemini STT succeeded
-      return { text, detectedLanguage: lang };
+      const gem = await transcribeWithGemini(audioBase64, mimeType, lang);
+      return gem;
     } catch (gemErr) {
       lastErr = gemErr;
       console.log('Gemini STT failed:', gemErr instanceof Error ? gemErr.message : String(gemErr));
@@ -1640,7 +1805,9 @@ export async function transcribeSpeechAudio(
     try {
       text = await transcribeWithOpenAi(openAiKey, buf, mimeType, lang);
       if (text) {
-        return { text, detectedLanguage: lang };
+        const detected: Language =
+          lang === 'auto' ? detectInputLanguageServer(text, 'en') : lang;
+        return { text, detectedLanguage: detected };
       }
     } catch (oaErr) {
       lastErr = oaErr;
@@ -1655,7 +1822,7 @@ export async function transcribeSpeechAudio(
     throw lastErr;
   }
 
-  return { text, detectedLanguage: lang };
+  return { text, detectedLanguage: lang === 'ml' ? 'ml' : 'en' };
 }
 
 function getBuiltInDailyReminder(lang: 'en' | 'ml', today: string): DailyReminderCacheEntry {
@@ -2058,6 +2225,161 @@ export function createApiApp(): express.Express {
     });
   });
 
+  app.post('/api/auth/user-join', async (req, res) => {
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username : '';
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    const mode = req.body?.mode === 'login' ? 'login' : 'join';
+    const username = normalizeUsername(rawUsername);
+
+    if (!/^[a-z0-9._-]{3,24}$/.test(username)) {
+      res.status(400).json({
+        ok: false,
+        error: 'Username must be 3–24 characters using letters, numbers, dot, dash, or underscore.',
+      });
+      return;
+    }
+    if (pin.length < 4 || pin.length > 32) {
+      res.status(400).json({
+        ok: false,
+        error: 'Please enter a 4+ character personal PIN so only you can access your username.',
+      });
+      return;
+    }
+
+    try {
+      const users = await loadUsersMap();
+      const existing = users[username];
+
+      if (mode === 'join') {
+        if (existing) {
+          res.status(409).json({
+            ok: false,
+            error: `Username "${username}" is already taken. Please pick another unique username (or switch to Returning User).`,
+          });
+          return;
+        }
+        const pinSalt = crypto.randomBytes(12).toString('hex');
+        const created: StoredUserRecord = {
+          username,
+          displayName: rawUsername.trim().slice(0, 24) || username,
+          pinSalt,
+          pinHash: hashUserPin(pinSalt, pin),
+          messages: [],
+          valueChecks: {},
+          gameProgress: { date: getTodayDateString(), completedScenes: [], points: 0 },
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        users[username] = created;
+        await saveUsersMap(users);
+        res.json({
+          ok: true,
+          username: created.username,
+          displayName: created.displayName,
+          data: {
+            messages: created.messages,
+            valueChecks: created.valueChecks,
+            gameProgress: created.gameProgress,
+          },
+        });
+        return;
+      }
+
+      if (!existing) {
+        res.status(404).json({
+          ok: false,
+          error: `Username "${username}" was not found. Use "New Join" to claim it first.`,
+        });
+        return;
+      }
+
+      const providedHash = hashUserPin(existing.pinSalt, pin);
+      if (!safeStringEqual(providedHash, existing.pinHash)) {
+        res.status(401).json({ ok: false, error: 'Incorrect PIN for this username.' });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        username: existing.username,
+        displayName: existing.displayName,
+        data: {
+          messages: Array.isArray(existing.messages) ? existing.messages : [],
+          valueChecks: existing.valueChecks || {},
+          gameProgress: existing.gameProgress || {
+            date: getTodayDateString(),
+            completedScenes: [],
+            points: 0,
+          },
+        },
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to process username login.',
+      });
+    }
+  });
+
+  app.post('/api/user-data/sync', async (req, res) => {
+    const username = normalizeUsername(
+      typeof req.body?.username === 'string' ? req.body.username : ''
+    );
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!username || !pin) {
+      res.status(400).json({ ok: false, error: 'Username and PIN are required.' });
+      return;
+    }
+    try {
+      const users = await loadUsersMap();
+      const existing = users[username];
+      if (!existing || !safeStringEqual(hashUserPin(existing.pinSalt, pin), existing.pinHash)) {
+        res.status(401).json({ ok: false, error: 'Unauthorized user sync.' });
+        return;
+      }
+      if (Array.isArray(req.body?.messages)) {
+        existing.messages = req.body.messages.slice(-200);
+      }
+      if (req.body?.valueChecks && typeof req.body.valueChecks === 'object') {
+        existing.valueChecks = req.body.valueChecks as Record<string, string[]>;
+      }
+      if (req.body?.gameProgress && typeof req.body.gameProgress === 'object') {
+        existing.gameProgress = req.body.gameProgress as StoredUserRecord['gameProgress'];
+      }
+      existing.updatedAt = Date.now();
+      users[username] = existing;
+      await saveUsersMap(users);
+      res.json({ ok: true, updatedAt: existing.updatedAt });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to sync user data.',
+      });
+    }
+  });
+
+  app.get('/api/dew-library', async (_req, res) => {
+    try {
+      const pdfs = await loadHeartPdfs();
+      const pdfItems = pdfs
+        .filter((d) => d.enabled && d.extractedText.trim().length > 0)
+        .map((d) => ({
+          id: d.id,
+          title: d.title,
+          language: d.language,
+          summary: d.summary,
+          content: d.extractedText.slice(0, 6000),
+        }));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, pdfItems });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to load Dew Library.',
+      });
+    }
+  });
+
   app.post('/api/auth/admin-login', (req, res) => {
     const adminId = typeof req.body?.adminId === 'string' ? req.body.adminId : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -2444,7 +2766,8 @@ export function createApiApp(): express.Express {
     }
 
     const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : 'audio/webm';
-    const lang: Language = req.body?.language === 'ml' ? 'ml' : 'en';
+    const lang: Language | 'auto' =
+      req.body?.language === 'auto' ? 'auto' : req.body?.language === 'ml' ? 'ml' : 'en';
 
     try {
       const result = await transcribeSpeechAudio(audioBase64, mimeType, lang);
@@ -2466,10 +2789,15 @@ export function createApiApp(): express.Express {
 
   app.post('/api/chat', async (req, res) => {
     const body = req.body ?? {};
-    const uiLanguage: Language = body.language === 'ml' ? 'ml' : 'en';
+    const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
+    const uiLanguage: Language =
+      body.language === 'ml'
+        ? 'ml'
+        : body.language === 'en'
+          ? 'en'
+          : detectInputLanguageServer(rawMessage, 'en');
 
     try {
-      const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
       if (!rawMessage) {
         res.status(400).json({
           error:
@@ -2520,10 +2848,10 @@ export function createApiApp(): express.Express {
       const msg =
         status === 429
           ? uiLanguage === 'ml'
-            ? 'vibey ഇപ്പോൾ അല്പം തിരക്കിലാണ്. ദയവായി കുറച്ചു കഴിഞ്ഞു വീണ്ടും ശ്രമിക്കൂ!'
+            ? 'വൈബി ഇപ്പോൾ അല്പം തിരക്കിലാണ്. ദയവായി കുറച്ചു കഴിഞ്ഞു വീണ്ടും ശ്രമിക്കൂ!'
             : 'Vibey is a little busy right now. Please try again in a moment!'
           : uiLanguage === 'ml'
-            ? 'ക്ഷമിക്കണം, vibeyക്ക് ഇപ്പോൾ ബന്ധപ്പെടാൻ കഴിഞ്ഞില്ല. ദയവായി വീണ്ടും ശ്രമിക്കൂ!'
+            ? 'ക്ഷമിക്കണം, വൈബിക്ക് ഇപ്പോൾ ബന്ധപ്പെടാൻ കഴിഞ്ഞില്ല. ദയവായി വീണ്ടും ശ്രമിക്കൂ!'
             : 'Oops, Vibey could not connect right now. Please try again!';
       res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
     }

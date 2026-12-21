@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import {
+  Award,
   Bookmark,
   ChevronUp,
+  Droplets,
+  Gamepad2,
   Heart,
+  Home,
   LogOut,
   MessageCircle,
   Mic,
@@ -15,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AppPage,
   ChatMessage,
   DailyReminder,
   Language,
@@ -28,7 +33,9 @@ import { DailyReminderCard } from './DailyReminderCard';
 
 interface MobileInterfaceProps {
   language: Language;
-  onChangeLanguage: (lang: Language) => void;
+  activePage: AppPage;
+  onSelectPage: (page: AppPage) => void;
+  valuePoints: number;
   isMuted: boolean;
   onToggleMute: () => void;
   vibeyState: VibeyState;
@@ -72,7 +79,9 @@ interface MobileInterfaceProps {
 
 export function MobileInterface({
   language,
-  onChangeLanguage,
+  activePage,
+  onSelectPage,
+  valuePoints,
   isMuted,
   onToggleMute,
   vibeyState,
@@ -139,27 +148,17 @@ export function MobileInterface({
           </span>
         </div>
 
-        {/* Language Toggle */}
-        <div
-          role="group"
-          aria-label={isMl ? 'ഭാഷ' : 'Language'}
-          className="flex items-center p-0.5 rounded-full bg-[#f1decb] border border-[#e6ccb3]"
-        >
+        {/* Auto Language + Points Pill */}
+        <div className="flex items-center gap-1.5">
+          <span className="px-2.5 py-1 rounded-full bg-amber-100/90 border border-amber-200 text-[10px] font-extrabold text-[#6e452b] whitespace-nowrap">
+            @{userName}
+          </span>
           <button
             type="button"
-            onClick={() => onChangeLanguage('en')}
-            className={`min-h-[34px] px-3 text-xs font-bold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${language === 'en' ? 'bg-white text-[#4b2e1b] shadow-sm' : 'text-[#7c553b]'
-              }`}
+            onClick={() => onSelectPage('values')}
+            className="px-2 py-1 rounded-full bg-emerald-100 border border-emerald-200 text-[10px] font-extrabold text-emerald-900 tabular-nums cursor-pointer"
           >
-            English
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeLanguage('ml')}
-            className={`min-h-[34px] px-3 text-xs font-bold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${language === 'ml' ? 'bg-white text-[#4b2e1b] shadow-sm' : 'text-[#7c553b]'
-              }`}
-          >
-            മലയാളം
+            {valuePoints} Noor
           </button>
         </div>
 
@@ -172,7 +171,7 @@ export function MobileInterface({
                 onClick={onOpenSettings}
                 aria-label={isMl ? 'അഡ്മിൻ' : 'Admin'}
                 title={isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് എഡിറ്റർ' : 'Admin Design & Text Studio'}
-                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -181,11 +180,11 @@ export function MobileInterface({
                 onClick={onOpenTreasury}
                 aria-label={texts.treasuryTitle}
                 title="Admin Heart"
-                className="relative min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
+                className="relative min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
               >
                 <Heart className="w-4 h-4 fill-rose-400" />
                 {treasuryCount > 0 && (
-                  <span className="absolute top-1 right-0.5 min-w-[15px] h-3.5 px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center">
+                  <span className="absolute top-0.5 right-0.5 min-w-[14px] h-3.5 px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center">
                     {treasuryCount}
                   </span>
                 )}
@@ -196,7 +195,7 @@ export function MobileInterface({
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? copy.unmuteVoice : copy.muteVoice}
-            className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
           >
             {isMuted ? <VolumeX className="w-4 h-4 text-rose-600" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -205,12 +204,59 @@ export function MobileInterface({
             onClick={onSignOut}
             aria-label="Sign out"
             title={userEmail || userName}
-            className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-rose-50 transition-colors cursor-pointer"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-rose-50 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
           </button>
         </div>
       </header>
+
+      {/* Mobile Separate Page Navigation Strip */}
+      <nav
+        aria-label="Vibey Pages"
+        className="shrink-0 mx-3 mt-2 grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#f1decb]/90 border border-[#e6ccb3]"
+      >
+        <button
+          type="button"
+          onClick={() => onSelectPage('home')}
+          className={`py-1.5 px-1 rounded-xl text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-all ${
+            activePage === 'home' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+          }`}
+        >
+          <Home className="w-3 h-3" />
+          <span>Home</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectPage('game')}
+          className={`py-1.5 px-1 rounded-xl text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-all ${
+            activePage === 'game' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+          }`}
+        >
+          <Gamepad2 className="w-3 h-3 text-amber-600" />
+          <span>Game</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectPage('dew')}
+          className={`py-1.5 px-1 rounded-xl text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-all ${
+            activePage === 'dew' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+          }`}
+        >
+          <Droplets className="w-3 h-3 text-sky-600" />
+          <span>Dew</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectPage('values')}
+          className={`py-1.5 px-1 rounded-xl text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-all ${
+            activePage === 'values' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+          }`}
+        >
+          <Award className="w-3 h-3 text-emerald-600" />
+          <span>Values</span>
+        </button>
+      </nav>
 
       {/* Proportional Non-Scrollable Character Stage */}
       <main className="flex-1 min-h-0 overflow-hidden flex flex-col items-center justify-center px-3 py-1 relative">

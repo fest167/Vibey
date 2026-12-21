@@ -1,12 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Award,
+  Droplets,
+  Gamepad2,
+  Heart,
+  Home,
+  Lock,
+  LogOut,
+  Settings,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import type {
+  AppPage,
   AuthUserSession,
   ChatMessage,
   DailyReminder,
+  DewPdfItem,
   Language,
   SiteConfig,
   TreasuryCategory,
   TreasuryItem,
+  UserGameProgress,
+  UserValueChecks,
   VibeyMood,
   VibeyState,
 } from './types';
@@ -23,9 +39,12 @@ import {
 import type { ComprehensiveDua } from './data/comprehensiveDuas';
 import { MobileInterface } from './components/MobileInterface';
 import { LaptopInterface } from './components/LaptopInterface';
+import { DayGamePage } from './components/DayGamePage';
+import { DewLibraryPage } from './components/DewLibraryPage';
+import { ValueCheckPage, computeTodayKey, computeValuePoints } from './components/ValueCheckPage';
 import { SettingsModal } from './components/SettingsModal';
 import { TreasuryDrawer } from './components/TreasuryDrawer';
-import { AuthScreen } from './components/AuthScreen';
+import { AuthScreen, type SyncedUserPayload } from './components/AuthScreen';
 import { getLocalPresetAnswer } from './utils/localPresetAnswers';
 import { buildVibeyTreasuryItems } from './data/vibeyKnowledge';
 import { DEFAULT_SITE_CONFIG, mergeSiteConfig } from './data/siteConfig';
@@ -64,27 +83,102 @@ const TREASURY_STORAGE_KEY = 'vibey_treasury_v1';
 const TREASURY_SEEDED_KEY = 'vibey_treasury_seeded_v1';
 const SITE_CONFIG_STORAGE_KEY = 'vibey_site_config_v1';
 const AUTH_SESSION_STORAGE_KEY = 'vibey_auth_session_v1';
-const GUEST_CHAT_HISTORY_KEY = 'vibey_guest_chat_history_v1';
+const USER_BUNDLE_PREFIX = 'vibey_user_bundle_v1_';
 
-function loadLocalGuestHistory(): ChatMessage[] {
+function defaultValueChecks(): UserValueChecks {
+  return {
+    [computeTodayKey()]: [],
+  };
+}
+
+function defaultGameProgress(): UserGameProgress {
+  return {
+    date: computeTodayKey(),
+    completedScenes: [],
+    points: 0,
+  };
+}
+
+function detectInputLanguageClient(text: string, fallback: Language = 'en'): Language {
+  if (/[\u0D00-\u0D7F]/.test(text)) return 'ml';
+  if (
+    /\b(entha|enthu|ethra|enthokke|eppo|evide|engane|aanu|aano|alle|ille|njan|ningal|ningalkk|namaskaram|sukham|shari|venam|venda|parayoo|parayumo|chothikkan|katha|urakkam|prarthana|malayalam|vaibi|chetta|chechi|ikka|umon|mol)\b/i.test(
+      text
+    )
+  ) {
+    return 'ml';
+  }
+  if (/[a-zA-Z]{2,}/.test(text)) return 'en';
+  return fallback;
+}
+
+function normalizeUserStorageKey(username?: string): string {
+  const clean = (username || 'guest')
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]/g, '')
+    .slice(0, 24);
+  return `${USER_BUNDLE_PREFIX}${clean || 'guest'}`;
+}
+
+interface StoredUserBundle {
+  messages: ChatMessage[];
+  valueChecks: UserValueChecks;
+  gameProgress: UserGameProgress;
+}
+
+function loadLocalUserBundle(username?: string): StoredUserBundle {
   try {
-    const raw = localStorage.getItem(GUEST_CHAT_HISTORY_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (m): m is ChatMessage =>
-          Boolean(m) &&
-          typeof m === 'object' &&
-          typeof (m as ChatMessage).id === 'string' &&
-          ((m as ChatMessage).role === 'user' || (m as ChatMessage).role === 'vibey') &&
-          typeof (m as ChatMessage).text === 'string' &&
-          ((m as ChatMessage).language === 'en' || (m as ChatMessage).language === 'ml')
-      )
-      .slice(-200);
+    const raw = localStorage.getItem(normalizeUserStorageKey(username));
+    if (!raw) {
+      return {
+        messages: [],
+        valueChecks: defaultValueChecks(),
+        gameProgress: defaultGameProgress(),
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredUserBundle>;
+    const msgs = Array.isArray(parsed.messages)
+      ? parsed.messages
+          .filter(
+            (m): m is ChatMessage =>
+              Boolean(m) &&
+              typeof m === 'object' &&
+              typeof (m as ChatMessage).id === 'string' &&
+              ((m as ChatMessage).role === 'user' || (m as ChatMessage).role === 'vibey') &&
+              typeof (m as ChatMessage).text === 'string' &&
+              ((m as ChatMessage).language === 'en' || (m as ChatMessage).language === 'ml')
+          )
+          .slice(-200)
+      : [];
+
+    const today = computeTodayKey();
+    const rawVc = parsed.valueChecks;
+    const valueChecks: UserValueChecks =
+      rawVc && typeof rawVc === 'object' && !Array.isArray(rawVc)
+        ? Object.fromEntries(
+            Object.entries(rawVc).filter(([, v]) => Array.isArray(v))
+          )
+        : defaultValueChecks();
+
+    const rawGp = parsed.gameProgress;
+    const gameProgress: UserGameProgress =
+      rawGp && typeof rawGp === 'object'
+        ? {
+            date: typeof rawGp.date === 'string' ? rawGp.date : today,
+            completedScenes: Array.isArray(rawGp.completedScenes)
+              ? rawGp.completedScenes
+              : [],
+            points: typeof rawGp.points === 'number' ? rawGp.points : 0,
+          }
+        : defaultGameProgress();
+
+    return { messages: msgs, valueChecks, gameProgress };
   } catch {
-    return [];
+    return {
+      messages: [],
+      valueChecks: defaultValueChecks(),
+      gameProgress: defaultGameProgress(),
+    };
   }
 }
 
@@ -155,7 +249,7 @@ function makeTitleFromText(text: string, category: TreasuryCategory, lang: Langu
 
 export default function App() {
   const [language, setLanguage] = useState<Language>('en');
-  const [kidsMode, setKidsMode] = useState(false);
+  const [activePage, setActivePage] = useState<AppPage>('home');
   const [isMuted, setIsMuted] = useState(false);
 
   const [vibeyState, setVibeyState] = useState<VibeyState>('idle');
@@ -170,13 +264,6 @@ export default function App() {
   const [talkPulse, setTalkPulse] = useState(0);
   const [missingMlVoiceNote, setMissingMlVoiceNote] = useState(false);
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => loadLocalGuestHistory());
-  const [inputValue, setInputValue] = useState('');
-
-  const [dailyReminder, setDailyReminder] = useState<DailyReminder | null>(null);
-  const [reminderLoading, setReminderLoading] = useState(false);
-  const [reminderError, setReminderError] = useState<string | null>(null);
-
   const [authSession, setAuthSession] = useState<AuthUserSession | null>(() => {
     try {
       const saved = sessionStorage.getItem(AUTH_SESSION_STORAGE_KEY);
@@ -186,6 +273,23 @@ export default function App() {
     }
     return null;
   });
+
+  const initialBundle = loadLocalUserBundle(authSession?.username);
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    authSession?.role === 'client' ? initialBundle.messages : []
+  );
+  const [valueChecks, setValueChecks] = useState<UserValueChecks>(
+    () => initialBundle.valueChecks
+  );
+  const [gameProgress, setGameProgress] = useState<UserGameProgress>(
+    () => initialBundle.gameProgress
+  );
+  const [dewPdfItems, setDewPdfItems] = useState<DewPdfItem[]>([]);
+  const [inputValue, setInputValue] = useState('');
+
+  const [dailyReminder, setDailyReminder] = useState<DailyReminder | null>(null);
+  const [reminderLoading, setReminderLoading] = useState(false);
+  const [reminderError, setReminderError] = useState<string | null>(null);
 
   const [treasuryOpen, setTreasuryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -486,7 +590,9 @@ export default function App() {
         setInputValue('');
       }
 
-      const effectiveLang: Language = overrideLang || language;
+      const effectiveLang: Language =
+        overrideLang || detectInputLanguageClient(raw, languageRef.current);
+      setLanguage(effectiveLang);
       const userSaysThanks = THANK_YOU_REGEX.test(raw);
 
       const userMsg: ChatMessage = {
@@ -553,10 +659,8 @@ export default function App() {
           signal: chatController.signal,
           body: JSON.stringify({
             message: raw,
-            language: effectiveLang,
-            kidsMode,
+            language: overrideLang ? effectiveLang : 'auto',
             history: messages
-              .filter((m) => m.language === effectiveLang)
               .slice(-10)
               .map((m) => ({
                 role: m.role,
@@ -571,7 +675,13 @@ export default function App() {
         }
 
         const replyText = String(data.reply || '');
-        const replyLang: Language = effectiveLang;
+        const replyLang: Language =
+          data.detectedLanguage === 'ml'
+            ? 'ml'
+            : data.detectedLanguage === 'en'
+              ? 'en'
+              : effectiveLang;
+        setLanguage(replyLang);
         const replyMood: VibeyMood = userSaysThanks
           ? 'happy'
           : (data.mood as VibeyMood) || 'main';
@@ -601,7 +711,7 @@ export default function App() {
         window.clearTimeout(chatTimeoutId);
       }
     },
-    [inputValue, language, kidsMode, messages, resetSleepTimer, speakAndAnimate]
+    [inputValue, messages, resetSleepTimer, speakAndAnimate]
   );
 
   const sendMessageRef = useRef(sendMessage);
@@ -820,7 +930,7 @@ export default function App() {
             body: JSON.stringify({
               audioBase64: base64Audio,
               mimeType: mime,
-              language: currentLang,
+              language: 'auto',
             }),
           });
 
@@ -965,11 +1075,14 @@ export default function App() {
     cancelSpeech();
     triedSpeechRecRef.current = false;
 
-    if (isSpeechRecognitionSupported()) {
-      if (startSpeechRecognitionFallback()) return;
+    if (isAudioRecordingSupported()) {
+      await startMediaRecorderCapture();
+      return;
     }
 
-    await startMediaRecorderCapture();
+    if (isSpeechRecognitionSupported()) {
+      startSpeechRecognitionFallback();
+    }
   }, [
     vibeyState,
     resetSleepTimer,
@@ -1033,29 +1146,10 @@ export default function App() {
     });
   }, []);
 
-  const handleChangeLanguage = useCallback(
-    (nextLang: Language) => {
-      setLanguage(nextLang);
-      setReminderError(null);
-      resetSleepTimer();
-      speechCleanupRef.current?.();
-      cancelSpeech();
-      if (vibeyState !== 'listening' && vibeyState !== 'thinking') {
-        setVibeyState('idle');
-        setMood('main');
-        setActiveMessageId(null);
-        setMissingMlVoiceNote(false);
-        setBubbleText(siteConfig.texts[nextLang].welcomeGreeting);
-        setActiveSpeechLang(nextLang);
-      }
-    },
-    [vibeyState, resetSleepTimer, siteConfig]
-  );
-
   const handleClearChat = useCallback(() => {
     speechCleanupRef.current?.();
     cancelSpeech();
-    setMessages((prev) => prev.filter((m) => m.language !== language));
+    setMessages([]);
     setActiveMessageId(null);
     setMissingMlVoiceNote(false);
     setVibeyState('idle');
@@ -1285,29 +1379,138 @@ export default function App() {
     };
   }, [siteConfig.updatedAt]);
 
-  // Save guest chat history locally on user's phone/device
+  // Fetch public Dew Library Heart PDF notes
+  const loadDewPdfLibrary = useCallback(() => {
+    fetch('/api/dew-library')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { pdfItems?: DewPdfItem[] } | null) => {
+        if (Array.isArray(data?.pdfItems)) {
+          setDewPdfItems(data.pdfItems);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadDewPdfLibrary();
+  }, [loadDewPdfLibrary]);
+
+  // Save per-username bundle locally + debounce sync to server when signed in as unique user
   useEffect(() => {
     if (!authSession || authSession.role !== 'client') return;
+    const bundle: StoredUserBundle = {
+      messages: messages.slice(-200),
+      valueChecks,
+      gameProgress,
+    };
     try {
-      localStorage.setItem(GUEST_CHAT_HISTORY_KEY, JSON.stringify(messages.slice(-200)));
+      localStorage.setItem(
+        normalizeUserStorageKey(authSession.username),
+        JSON.stringify(bundle)
+      );
     } catch {
       // Ignore storage quota errors
     }
-  }, [messages, authSession]);
 
-  const handleAuthenticated = useCallback((session: AuthUserSession) => {
-    if (session.role === 'client') {
-      setMessages(loadLocalGuestHistory());
-    } else {
-      setMessages([]);
-    }
-    setAuthSession(session);
-    try {
-      sessionStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
-    } catch {
-      // Ignore storage error
+    if (!authSession.username || !authSession.pin) return;
+    const timer = window.setTimeout(() => {
+      fetch('/api/user-data/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: authSession.username,
+          pin: authSession.pin,
+          messages: bundle.messages,
+          valueChecks: bundle.valueChecks,
+          gameProgress: bundle.gameProgress,
+        }),
+      }).catch(() => {});
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [messages, valueChecks, gameProgress, authSession]);
+
+  const handleToggleValueTask = useCallback((taskId: string) => {
+    const today = computeTodayKey();
+    setValueChecks((prev) => {
+      const baseIds = Array.isArray(prev[today]) ? prev[today] : [];
+      const exists = baseIds.includes(taskId);
+      const nextIds = exists
+        ? baseIds.filter((id) => id !== taskId)
+        : [...baseIds, taskId];
+      return {
+        ...prev,
+        [today]: nextIds,
+      };
+    });
+  }, []);
+
+  const handleUpdateGameProgress = useCallback((next: UserGameProgress) => {
+    setGameProgress(next);
+    const today = computeTodayKey();
+    if (next.completedScenes.length > 0) {
+      setValueChecks((prev) => {
+        const baseIds = Array.isArray(prev[today]) ? prev[today] : [];
+        const addIds: string[] = [];
+        if (!baseIds.includes('day_game')) addIds.push('day_game');
+        if (next.completedScenes.includes('wake_up') && !baseIds.includes('morning_zikr')) {
+          addIds.push('morning_zikr');
+        }
+        if (next.completedScenes.includes('evening_zikr') && !baseIds.includes('evening_zikr')) {
+          addIds.push('evening_zikr');
+        }
+        if (next.completedScenes.includes('bedtime') && !baseIds.includes('sleep_zikr')) {
+          addIds.push('sleep_zikr');
+        }
+        if (addIds.length === 0) return prev;
+        return {
+          ...prev,
+          [today]: [...baseIds, ...addIds],
+        };
+      });
     }
   }, []);
+
+  const handleAuthenticated = useCallback(
+    (session: AuthUserSession, syncedData?: SyncedUserPayload) => {
+      if (session.role === 'client') {
+        const local = loadLocalUserBundle(session.username);
+        const serverMsgs = Array.isArray(syncedData?.messages) ? syncedData.messages : [];
+        const mergedMsgs =
+          serverMsgs.length >= local.messages.length ? serverMsgs : local.messages;
+
+        const serverVc = syncedData?.valueChecks;
+        const mergedVc: UserValueChecks =
+          serverVc && typeof serverVc === 'object' && Object.keys(serverVc).length > 0
+            ? { ...local.valueChecks, ...serverVc }
+            : local.valueChecks;
+
+        const serverGp = syncedData?.gameProgress;
+        const mergedGp: UserGameProgress =
+          serverGp &&
+          (serverGp.points > local.gameProgress.points ||
+            serverGp.completedScenes.length > local.gameProgress.completedScenes.length)
+            ? serverGp
+            : local.gameProgress;
+
+        setMessages(mergedMsgs);
+        setValueChecks(mergedVc);
+        setGameProgress(mergedGp);
+      } else {
+        setMessages([]);
+        setValueChecks(defaultValueChecks());
+        setGameProgress(defaultGameProgress());
+      }
+      setActivePage('home');
+      setAuthSession(session);
+      try {
+        sessionStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
+      } catch {
+        // Ignore storage error
+      }
+    },
+    []
+  );
 
   const handleSignOut = useCallback(() => {
     speechCleanupRef.current?.();
@@ -1401,21 +1604,23 @@ export default function App() {
       ? { adminId: authSession.adminId, password: authSession.adminPassword }
       : null;
 
-  const visibleMessages = useMemo(
-    () => messages.filter((m) => m.language === language),
-    [messages, language]
-  );
+  const visibleMessages = useMemo(() => messages, [messages]);
 
   const visibleTreasuryCount = useMemo(
     () => treasuryItems.filter((item) => item.language === language).length,
     [treasuryItems, language]
   );
 
+  const todayValuePoints = useMemo(() => {
+    const today = computeTodayKey();
+    const activeIds = Array.isArray(valueChecks[today]) ? valueChecks[today] : [];
+    return computeValuePoints(activeIds);
+  }, [valueChecks]);
+
   if (!authSession) {
     return (
       <AuthScreen
         language={language}
-        onChangeLanguage={handleChangeLanguage}
         siteConfig={siteConfig}
         onAuthenticated={handleAuthenticated}
       />
@@ -1424,7 +1629,9 @@ export default function App() {
 
   const sharedProps = {
     language,
-    onChangeLanguage: handleChangeLanguage,
+    activePage,
+    onSelectPage: setActivePage,
+    valuePoints: todayValuePoints,
     isMuted,
     onToggleMute: handleToggleMute,
     vibeyState,
@@ -1482,11 +1689,173 @@ export default function App() {
 
   return (
     <div
-      className="vibey-bg h-[100dvh] w-full overflow-hidden"
+      className="vibey-bg h-[100dvh] w-full overflow-hidden flex flex-col"
       style={{ color: 'var(--vibey-text-primary)' }}
     >
-      <MobileInterface {...sharedProps} />
-      <LaptopInterface {...sharedProps} />
+      {activePage === 'home' ? (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <MobileInterface {...sharedProps} />
+          <LaptopInterface {...sharedProps} />
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-2.5 sm:py-4 flex flex-col gap-2.5 overflow-hidden">
+          {/* Persistent Sub-Page Header */}
+          <header className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-1">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-full bg-white/90 border border-[#ecd2b7] p-0.5 flex items-center justify-center shadow-xs">
+                <img
+                  src="/assets/vibey/happy.png"
+                  alt={siteConfig.texts[language].brandName}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <span className="text-lg sm:text-xl font-extrabold tracking-tight">
+                {siteConfig.texts[language].brandName}
+              </span>
+            </div>
+
+            <nav
+              aria-label="Vibey Pages"
+              className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3] gap-1 overflow-x-auto max-w-full"
+            >
+              <button
+                type="button"
+                onClick={() => setActivePage('home')}
+                className="px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 text-[#7c553b] hover:text-[#4b2e1b] whitespace-nowrap cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5" />
+                <span>Home</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePage('game')}
+                className={`px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activePage === 'game'
+                    ? 'bg-white text-[#4b2e1b] shadow-sm'
+                    : 'text-[#7c553b] hover:text-[#4b2e1b]'
+                }`}
+              >
+                <Gamepad2 className="w-3.5 h-3.5 text-amber-600" />
+                <span>Day Game</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePage('dew')}
+                className={`px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activePage === 'dew'
+                    ? 'bg-white text-[#4b2e1b] shadow-sm'
+                    : 'text-[#7c553b] hover:text-[#4b2e1b]'
+                }`}
+              >
+                <Droplets className="w-3.5 h-3.5 text-sky-600" />
+                <span>Dew Library</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePage('values')}
+                className={`px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activePage === 'values'
+                    ? 'bg-white text-[#4b2e1b] shadow-sm'
+                    : 'text-[#7c553b] hover:text-[#4b2e1b]'
+                }`}
+              >
+                <Award className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Value Check</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black tabular-nums">
+                  {todayValuePoints}
+                </span>
+              </button>
+            </nav>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    className="p-2 rounded-full bg-white/85 border border-[#e6ccb3] text-[#613f29] cursor-pointer"
+                    title="Admin Studio"
+                  >
+                    <Settings className="w-4 h-4 text-amber-600" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTreasuryOpen(true)}
+                    className="px-2.5 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                    title="Admin Heart"
+                  >
+                    <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-400" />
+                    <Lock className="w-3 h-3 text-rose-400" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                aria-label="Toggle voice"
+                className="p-2 rounded-full bg-white/80 border border-[#e6ccb3] text-[#6e452b] cursor-pointer"
+              >
+                {isMuted ? (
+                  <VolumeX className="w-4 h-4 text-rose-600" />
+                ) : (
+                  <Volume2 className="w-4 h-4" />
+                )}
+              </button>
+              <span className="hidden sm:inline px-2.5 py-1 rounded-full bg-white/75 border border-[#e6ccb3] text-[11px] font-extrabold text-[#6e452b]">
+                @{authSession.username || authSession.name}
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                aria-label="Sign out"
+                className="p-2 rounded-full bg-white/80 border border-[#e6ccb3] text-[#6e452b] hover:bg-rose-50 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          </header>
+
+          <main className="flex-1 min-h-0 overflow-hidden">
+            {activePage === 'game' && (
+              <DayGamePage
+                language={language}
+                vibeyState={vibeyState}
+                mood={mood}
+                talkPulse={talkPulse}
+                isMuted={isMuted}
+                gameProgress={gameProgress}
+                onUpdateProgress={handleUpdateGameProgress}
+                onSpeakText={(text, lang, targetMood = 'main', happy = false) =>
+                  speakAndAnimate(text, lang, targetMood, happy)
+                }
+                onPokeVibey={handlePokeVibey}
+              />
+            )}
+            {activePage === 'dew' && (
+              <DewLibraryPage
+                language={language}
+                pdfItems={dewPdfItems}
+                onListen={(text, lang, m) => speakAndAnimate(text, lang, m || 'reading', false)}
+                onAskVibey={(prompt) => {
+                  setActivePage('home');
+                  void sendMessage(prompt);
+                }}
+              />
+            )}
+            {activePage === 'values' && (
+              <ValueCheckPage
+                language={language}
+                userName={authSession.username || authSession.name}
+                valueChecks={valueChecks}
+                onToggleItem={handleToggleValueTask}
+                onSpeakReview={(text, lang, targetMood = 'main', happy = false) =>
+                  speakAndAnimate(text, lang, targetMood, happy)
+                }
+              />
+            )}
+          </main>
+        </div>
+      )}
       {siteConfig.design.showFooterCredit && siteConfig.texts[language].footerCredit && (
         <span
           className="fixed bottom-1 right-5 z-30 text-[11px] font-medium pointer-events-none select-none opacity-80 hidden lg:inline"
@@ -1499,7 +1868,10 @@ export default function App() {
         <>
           <TreasuryDrawer
             open={treasuryOpen}
-            onClose={() => setTreasuryOpen(false)}
+            onClose={() => {
+              setTreasuryOpen(false);
+              loadDewPdfLibrary();
+            }}
             items={treasuryItems}
             language={language}
             customTitle={siteConfig.texts[language].treasuryTitle}

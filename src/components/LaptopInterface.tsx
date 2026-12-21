@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react';
 import {
+  Award,
   Bookmark,
+  Droplets,
+  Gamepad2,
   Heart,
+  Home,
   Lock,
   LogOut,
   Mic,
@@ -14,6 +18,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type {
+  AppPage,
   ChatMessage,
   DailyReminder,
   Language,
@@ -27,7 +32,9 @@ import { DailyReminderCard } from './DailyReminderCard';
 
 interface LaptopInterfaceProps {
   language: Language;
-  onChangeLanguage: (lang: Language) => void;
+  activePage: AppPage;
+  onSelectPage: (page: AppPage) => void;
+  valuePoints: number;
   isMuted: boolean;
   onToggleMute: () => void;
   vibeyState: VibeyState;
@@ -71,7 +78,9 @@ interface LaptopInterfaceProps {
 
 export function LaptopInterface({
   language,
-  onChangeLanguage,
+  activePage,
+  onSelectPage,
+  valuePoints,
   isMuted,
   onToggleMute,
   vibeyState,
@@ -156,40 +165,70 @@ export function LaptopInterface({
           </div>
         </div>
 
-        {/* Center Language Switch + Mode Controls */}
-        <div className="flex items-center gap-3">
-          <div
-            role="group"
-            aria-label={isMl ? 'ഭാഷ' : 'Language'}
-            className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3]"
+        {/* Center Page Navigation + Mute Control */}
+        <div className="flex items-center gap-2.5">
+          <nav
+            aria-label="Vibey Pages"
+            className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3] gap-1"
           >
             <button
               type="button"
-              onClick={() => onChangeLanguage('en')}
-              className={`px-4 py-1.5 text-xs font-extrabold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${language === 'en'
-                ? 'bg-white text-[#4b2e1b] shadow-sm'
-                : 'text-[#7c553b] hover:text-[#4b2e1b]'
-                }`}
+              onClick={() => onSelectPage('home')}
+              className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                activePage === 'home'
+                  ? 'bg-white text-[#4b2e1b] shadow-sm'
+                  : 'text-[#7c553b] hover:text-[#4b2e1b]'
+              }`}
             >
-              English
+              <Home className="w-3.5 h-3.5" />
+              <span>Home</span>
             </button>
             <button
               type="button"
-              onClick={() => onChangeLanguage('ml')}
-              className={`px-4 py-1.5 text-xs font-extrabold rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${language === 'ml'
-                ? 'bg-white text-[#4b2e1b] shadow-sm'
-                : 'text-[#7c553b] hover:text-[#4b2e1b]'
-                }`}
+              onClick={() => onSelectPage('game')}
+              className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                activePage === 'game'
+                  ? 'bg-white text-[#4b2e1b] shadow-sm'
+                  : 'text-[#7c553b] hover:text-[#4b2e1b]'
+              }`}
             >
-              മലയാളം
+              <Gamepad2 className="w-3.5 h-3.5 text-amber-600" />
+              <span>Day Game</span>
             </button>
-          </div>
+            <button
+              type="button"
+              onClick={() => onSelectPage('dew')}
+              className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                activePage === 'dew'
+                  ? 'bg-white text-[#4b2e1b] shadow-sm'
+                  : 'text-[#7c553b] hover:text-[#4b2e1b]'
+              }`}
+            >
+              <Droplets className="w-3.5 h-3.5 text-sky-600" />
+              <span>Dew Library</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectPage('values')}
+              className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                activePage === 'values'
+                  ? 'bg-white text-[#4b2e1b] shadow-sm'
+                  : 'text-[#7c553b] hover:text-[#4b2e1b]'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Value Check</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black tabular-nums">
+                {valuePoints}
+              </span>
+            </button>
+          </nav>
 
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? copy.unmuteVoice : copy.muteVoice}
-            className="px-3.5 py-2 rounded-full text-xs font-extrabold flex items-center gap-1.5 bg-white/80 border border-[#e6ccb3] text-[#6e452b] hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3 py-2 rounded-full text-xs font-extrabold flex items-center gap-1.5 bg-white/80 border border-[#e6ccb3] text-[#6e452b] hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isMuted ? (
               <>
