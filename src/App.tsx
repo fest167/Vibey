@@ -1365,7 +1365,7 @@ export default function App() {
       <LaptopInterface {...sharedProps} />
       <StudyLibrary language={language} onSpeak={(text, lang) => speakAndAnimate(text, lang, 'reading', false)} />
       <span className="fixed bottom-1 right-5 z-30 text-[11px] font-medium text-[#7b583f]/80 pointer-events-none select-none">
-        Developed by sir. muhammed fizan, sinan.p, M.shamsudheen
+        Developed by Mr. Ajmi, Sr. Fizan, Shamsudheen, Sinan P
       </span>
       <TreasuryDrawer
         open={treasuryOpen}

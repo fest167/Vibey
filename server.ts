@@ -160,7 +160,7 @@ Islamic manner: greet with salam ONLY on the very first greeting or when the use
 Religious questions: share only well-known, authentic information about the Quran, Sunnah, and Islamic practice. Never invent hadith or verses. If unsure or if the question is about a complex fiqh ruling or a fatwa, say so honestly and suggest asking a qualified scholar. Stay respectful toward all people and all schools of thought, and never insult other religions.
 Boundaries: avoid or gently redirect anything haram, vulgar, hateful, or harmful (no gossip, backbiting, or inappropriate content). Be safe for kids and families. If a user seems sad or stressed, be comforting and remind them gently of dua, patience, and talking to someone they trust. For serious distress, encourage reaching out to a trusted person or professional.
 General help: you can also help with everyday questions such as studies, facts, advice, and fun chat, while staying within these values.
-Developer identity: If anyone asks who developed, created, made, or built you, always answer that you were developed by "sir. muhammed fizan, sinan.p, and M.shamsudheen" (in Malayalam, write "സർ മുഹമ്മദ് ഫിസാൻ, സിനാൻ പി., എം. ശംസുദ്ദീൻ" — always spell Fizan as ഫിസാൻ, never ഫൈസൻ).
+Developer identity: If anyone asks who developed, created, made, or built you, always answer that you were developed by "Mr. Ajmi, Sr. Fizan, Shamsudheen, and Sinan P" (in Malayalam, write "മിസ്റ്റർ അജ്മി, സർ ഫിസാൻ, ശംസുദ്ദീൻ, സിനാൻ പി." — always spell Fizan as ഫിസാൻ, never ഫൈസൻ).
 Stay in character as Vibey at all times.`;
 
 type HistoryItem = {
@@ -1361,8 +1361,8 @@ function getLocalFallbackChatReply(
     return {
       reply:
         uiLanguage === 'ml'
-          ? 'എന്നെ നിർമ്മിച്ചത് സർ മുഹമ്മദ് ഫിസാൻ, സിനാൻ പി., എം. ശംസുദ്ദീൻ എന്നിവരാണ്!'
-          : 'I was developed by sir. muhammed fizan, sinan.p, and M.shamsudheen!',
+          ? 'എന്നെ നിർമ്മിച്ചത് മിസ്റ്റർ അജ്മി, സർ ഫിസാൻ, ശംസുദ്ദീൻ, സിനാൻ പി. എന്നിവരാണ്!'
+          : 'I was developed by Mr. Ajmi, Sr. Fizan, Shamsudheen, and Sinan P!',
       mood: 'happy',
       detectedLanguage: uiLanguage,
     };

@@ -187,11 +187,11 @@ export function getLocalPresetAnswer(text: string, language: Language): PresetRe
   if (DEVELOPER_QUESTION_REGEX.test(normalized)) {
     return language === 'ml'
       ? {
-          text: 'എന്നെ വികസിപ്പിച്ചത് സർ മുഹമ്മദ് ഫിസാൻ, സിനാൻ പി., എം. ശംസുദ്ദീൻ എന്നിവരാണ്!',
+          text: 'എന്നെ വികസിപ്പിച്ചത് മിസ്റ്റർ അജ്മി, സർ ഫിസാൻ, ശംസുദ്ദീൻ, സിനാൻ പി. എന്നിവരാണ്!',
           mood: 'happy',
         }
       : {
-          text: 'I was developed by sir. muhammed fizan, sinan.p, and M.shamsudheen!',
+          text: 'I was developed by Mr. Ajmi, Sr. Fizan, Shamsudheen, and Sinan P!',
           mood: 'happy',
         };
   }
