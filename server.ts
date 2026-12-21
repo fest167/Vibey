@@ -686,8 +686,8 @@ async function getEdgeTtsClient(voiceName: string): Promise<MsEdgeTTS> {
   }
   const initPromise = (async () => {
     const client = new MsEdgeTTS({
-      connectionTimeoutMs: 4500,
-      synthesisTimeoutMs: 9000,
+      connectionTimeoutMs: 3500,
+      synthesisTimeoutMs: 11000,
     });
     await client.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
     return client;
@@ -767,9 +767,9 @@ async function synthesizeWithEdgeTts(
   text: string,
   _lang: SpeechLanguage
 ): Promise<TtsAudioResult> {
-  // Single unified cute multilingual Vibey voice when Edge fallback runs
-  const voiceName = 'en-US-AvaMultilingualNeural';
-  const prosody = { pitch: '+26%', rate: '+2%' };
+  // Fast unified multilingual voice with natural prosody + Web Audio cute mascot pitch lift
+  const voiceName = 'en-US-EmmaMultilingualNeural';
+  const prosody = { pitch: '+0%', rate: '-3%' };
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -779,7 +779,7 @@ async function synthesizeWithEdgeTts(
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         audioStream.destroy(new Error('Edge TTS stream timeout'));
-      }, 9500);
+      }, 11500);
       audioStream.on('data', (chunk: Buffer | Uint8Array) => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
@@ -799,6 +799,7 @@ async function synthesizeWithEdgeTts(
     return {
       audioBase64: audioBuf.toString('base64'),
       mimeType: 'audio/mpeg',
+      cutePitchRate: 1.13,
     };
   };
 
@@ -856,7 +857,7 @@ async function synthesizeWithGoogleTranslateTts(
   return {
     audioBase64: combined.toString('base64'),
     mimeType: 'audio/mpeg',
-    cutePitchRate: 1.08,
+    cutePitchRate: 1.12,
   };
 }
 
@@ -1104,7 +1105,7 @@ async function synthesizeWithElevenLabs(
 
   for (const modelId of modelIds) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    const timeoutId = setTimeout(() => controller.abort(), 6500);
     try {
       const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
         method: 'POST',
@@ -1213,7 +1214,7 @@ async function synthesizeWithGemini(
         ? Number((err as { status?: number }).status)
         : 0;
     if (status === 429) {
-      geminiTtsCooldownUntil = Date.now() + 10 * 60 * 1000;
+      geminiTtsCooldownUntil = Date.now() + 60 * 60 * 1000;
     }
     throw err;
   }
@@ -1226,7 +1227,7 @@ async function synthesizeWithGemini(
   return {
     audioBase64: audio.data,
     mimeType: audio.mime_type || 'audio/wav',
-    cutePitchRate: 1.09,
+    cutePitchRate: 1.12,
   };
 }
 
@@ -1235,7 +1236,7 @@ async function synthesizeWithSarvam(
   text: string
 ): Promise<{ audioBase64: string; mimeType: string }> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 25000);
+  const timeoutId = setTimeout(() => controller.abort(), 6500);
   try {
     const res = await fetch('https://api.sarvam.ai/text-to-speech', {
       method: 'POST',
