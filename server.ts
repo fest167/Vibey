@@ -772,13 +772,11 @@ async function synthesizeWithEdgeTts(
       ? 'ar-SA-ZariyahNeural'
       : lang === 'ml'
         ? 'ml-IN-SobhanaNeural'
-        : 'en-US-AnaNeural';
+        : 'en-IN-NeerjaExpressiveNeural';
   const prosody =
     lang === 'ar'
-      ? { pitch: '+14%', rate: '-8%' }
-      : lang === 'ml'
-        ? { pitch: '+20%', rate: '+3%' }
-        : { pitch: '+26%', rate: '+6%' };
+      ? { pitch: '+18%', rate: '-6%' }
+      : { pitch: '+18%', rate: '+2%' };
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -865,7 +863,7 @@ async function synthesizeWithGoogleTranslateTts(
   return {
     audioBase64: combined.toString('base64'),
     mimeType: 'audio/mpeg',
-    cutePitchRate: lang === 'ar' ? undefined : lang === 'ml' ? 1.08 : 1.1,
+    cutePitchRate: 1.08,
   };
 }
 
@@ -1188,13 +1186,12 @@ async function synthesizeWithGemini(
   const isArabic = lang === 'ar' || containsArabicScript(text);
   const isMalayalam = !isArabic && (containsMalayalamScript(text) || lang === 'ml');
 
-  const styleAnnotation = isArabic
-    ? 'Sweet, cute, cheerful, crystal-clear Classical Arabic dua recitation at a gentle unhurried pace'
-    : isMalayalam
-      ? 'Warm, sweet, cheerful Malayalam speaking tone with natural intonation'
-      : 'Super cute, sweet, cheerful, playful companion voice';
+  const styleAnnotation =
+    isArabic
+      ? 'Sweet, cute, cheerful, crystal-clear Arabic dua recitation matching Vibey warm feminine voice'
+      : 'Warm, cute, sweet, cheerful Vibey feminine voice with uniform tone and clarity';
 
-  const chosenVoice = voice || (isArabic ? 'Leda' : isMalayalam ? 'Kore' : 'Puck');
+  const chosenVoice = voice || 'Kore';
 
   let interaction;
   try {

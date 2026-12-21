@@ -192,14 +192,15 @@ export function findVoiceForLanguage(lang: SpeechLanguage): SpeechSynthesisVoice
     );
   }
 
-  // Prefer warm friendly English voices
-  const preferredNames = ['google us english', 'samantha', 'karen', 'victoria', 'zira', 'aria', 'jenny'];
+  // Prefer Indian-English / warm feminine English voices to match Malayalam & Arabic Vibey timbre
+  const preferredNames = ['neerja', 'heera', 'raveena', 'google हिन्दी', 'samantha', 'google us english', 'aria', 'jenny', 'zira'];
+  const enInVoices = voices.filter((v) => v.lang.toLowerCase() === 'en-in');
   const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
   for (const name of preferredNames) {
     const match = enVoices.find((v) => v.name.toLowerCase().includes(name));
     if (match) return match;
   }
-  return enVoices[0] || voices[0] || null;
+  return enInVoices[0] || enVoices[0] || voices[0] || null;
 }
 
 export function cancelSpeech() {
@@ -333,8 +334,8 @@ export function speakVibeyText({
       if (segVoice) {
         utterance.voice = segVoice;
       }
-      utterance.pitch = seg.lang === 'ar' ? 1.28 : seg.lang === 'ml' ? 1.4 : 1.55;
-      utterance.rate = seg.lang === 'ar' ? 0.94 : seg.lang === 'ml' ? 1.02 : 1.06;
+      utterance.pitch = 1.35;
+      utterance.rate = seg.lang === 'ar' ? 0.94 : 1.02;
 
       let advanced = false;
       const doneOne = () => {
@@ -511,7 +512,30 @@ export function speakVibeyText({
             if (cutePitchRate && cutePitchRate > 1) {
               source.playbackRate.value = cutePitchRate;
             }
-            source.connect(ctx.destination);
+            // Normalize perceived volume across English, Malayalam & Arabic so every language sounds equally balanced
+            const channelData = decoded.getChannelData(0);
+            let sumSq = 0;
+            let peak = 0;
+            const step = Math.max(1, Math.floor(channelData.length / 8000));
+            let count = 0;
+            for (let i = 0; i < channelData.length; i += step) {
+              const s = channelData[i];
+              sumSq += s * s;
+              const abs = Math.abs(s);
+              if (abs > peak) peak = abs;
+              count++;
+            }
+            const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+            const targetRms = 0.17;
+            let normGain = rms > 0.01 ? targetRms / rms : 1;
+            normGain = Math.min(2.6, Math.max(0.55, normGain));
+            if (peak * normGain > 0.94 && peak > 0) {
+              normGain = 0.94 / peak;
+            }
+            const gainNode = ctx.createGain();
+            gainNode.gain.setValueAtTime(normGain, ctx.currentTime);
+            source.connect(gainNode);
+            gainNode.connect(ctx.destination);
             activeSource = source;
             source.onended = advance;
             source.start(0);
