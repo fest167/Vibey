@@ -432,6 +432,8 @@ export function speakVibeyText({
     onStart?.();
 
     const chunkPromises = new Map<number, Promise<ChunkAudioData>>();
+    const decodedPromises = new Map<number, Promise<AudioBuffer | null>>();
+
     const ensureChunk = (idx: number): Promise<ChunkAudioData> | null => {
       if (idx >= segments.length || cancelled) return null;
       let existing = chunkPromises.get(idx);
@@ -440,6 +442,29 @@ export function speakVibeyText({
         chunkPromises.set(idx, existing);
       }
       return existing;
+    };
+
+    const ensureDecoded = (idx: number, ctx: AudioContext | null): Promise<AudioBuffer | null> => {
+      let cached = decodedPromises.get(idx);
+      if (cached) return cached;
+      cached = (async () => {
+        if (!ctx) return null;
+        try {
+          const p = ensureChunk(idx);
+          if (!p) return null;
+          const chunk = await p;
+          if (cancelled) return null;
+          if (ctx.state === 'suspended') {
+            await ctx.resume().catch(() => {});
+          }
+          if (ctx.state !== 'running') return null;
+          return await ctx.decodeAudioData(chunk.bytes.slice().buffer);
+        } catch {
+          return null;
+        }
+      })();
+      decodedPromises.set(idx, cached);
+      return cached;
     };
 
     const playChunkAt = async (idx: number): Promise<void> => {
@@ -469,9 +494,10 @@ export function speakVibeyText({
 
       if (cancelled) return;
 
-      // Pre-fetch next segment in parallel while current segment plays
+      const ctx = getAudioContext();
+      // Pre-fetch AND pre-decode next sentence in parallel while current sentence plays -> 0ms gap
       if (idx + 1 < segments.length) {
-        void ensureChunk(idx + 1)?.catch(() => {});
+        void ensureDecoded(idx + 1, ctx).catch(() => {});
       }
 
       const { bytes, mimeType, cutePitchRate } = chunkAudio;
@@ -498,15 +524,10 @@ export function speakVibeyText({
       };
 
       // Prefer unlocked Web Audio API so iOS/mobile browsers play reliably after async fetch
-      const ctx = getAudioContext();
       if (ctx) {
         try {
-          if (ctx.state === 'suspended') {
-            await ctx.resume().catch(() => {});
-          }
-          if (ctx.state === 'running' && !cancelled) {
-            const decoded = await ctx.decodeAudioData(bytes.slice().buffer);
-            if (cancelled) return;
+          const decoded = await ensureDecoded(idx, ctx);
+          if (decoded && !cancelled) {
             const source = ctx.createBufferSource();
             source.buffer = decoded;
             if (cutePitchRate && cutePitchRate > 1) {

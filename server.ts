@@ -765,18 +765,11 @@ function splitTextForShortTts(text: string, maxLen = 175): string[] {
 
 async function synthesizeWithEdgeTts(
   text: string,
-  lang: SpeechLanguage
+  _lang: SpeechLanguage
 ): Promise<TtsAudioResult> {
-  const voiceName =
-    lang === 'ar'
-      ? 'ar-SA-ZariyahNeural'
-      : lang === 'ml'
-        ? 'ml-IN-SobhanaNeural'
-        : 'en-IN-NeerjaExpressiveNeural';
-  const prosody =
-    lang === 'ar'
-      ? { pitch: '+18%', rate: '-6%' }
-      : { pitch: '+18%', rate: '+2%' };
+  // Single unified multilingual Vibey voice when Edge fallback runs, avoiding voice switches/delays
+  const voiceName = 'en-US-AvaMultilingualNeural';
+  const prosody = { pitch: '+16%', rate: '+2%' };
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -1173,7 +1166,7 @@ async function synthesizeWithElevenLabs(
 
 async function synthesizeWithGemini(
   text: string,
-  lang: SpeechLanguage,
+  _lang: SpeechLanguage,
   voice?: string
 ): Promise<{ audioBase64: string; mimeType: string }> {
   if (!geminiAudioAi) {
@@ -1183,13 +1176,8 @@ async function synthesizeWithGemini(
     throw Object.assign(new Error('Gemini TTS rate limit cooldown active'), { status: 429 });
   }
 
-  const isArabic = lang === 'ar' || containsArabicScript(text);
-  const isMalayalam = !isArabic && (containsMalayalamScript(text) || lang === 'ml');
-
   const styleAnnotation =
-    isArabic
-      ? 'Sweet, cute, cheerful, crystal-clear Arabic dua recitation matching Vibey warm feminine voice'
-      : 'Warm, cute, sweet, cheerful Vibey feminine voice with uniform tone and clarity';
+    'Speak continuously in ONE consistent, super cute, sweet feminine mascot voice (Vibey) across English, Malayalam, and Arabic with ZERO voice changes or awkward pauses. Always pronounce Vibey / Vye-bee strictly as "Vai-bee" (Malayalam വൈബി — NEVER "Vee-bee" or "Vibby"). Pronounce English clearly, Malayalam naturally, and recite Arabic phrases accurately and gently.';
 
   const chosenVoice = voice || 'Kore';
 
@@ -1543,37 +1531,12 @@ export async function synthesizeSpeechAudio(
   }
 
   const synthPromise = (async (): Promise<TtsAudioResult> => {
-    const hasArabic = containsArabicScript(text);
+    const ttsText = normalizeMalayalamForTts(text);
+    const hasArabic = containsArabicScript(ttsText);
+    const hasMalayalam = containsMalayalamScript(ttsText);
 
-    // Always route mixed Arabic + Malayalam + English text through segment synthesis
-    // so English words inside Malayalam or Arabic never hit the wrong voice.
-    const segments = splitSpeechSegments(text, lang === 'ar' ? 'en' : lang);
-    const distinctLangs = new Set(segments.map((s) => s.lang));
-    if (segments.length > 1 && distinctLangs.size > 1) {
-      const partResults = await Promise.all(
-        segments.map((seg) => synthesizeSpeechAudio(seg.text, seg.lang, voice))
-      );
-      if (partResults.every((p) => p.mimeType === 'audio/mpeg')) {
-        const combined = Buffer.concat(
-          partResults.map((p) => Buffer.from(p.audioBase64, 'base64'))
-        );
-        const merged: TtsAudioResult = {
-          audioBase64: combined.toString('base64'),
-          mimeType: 'audio/mpeg',
-        };
-        setCachedTts(cacheKey, merged);
-        return merged;
-      }
-    }
-
-    const isArabicMode = lang === 'ar' || hasArabic;
-    const textHasMl = containsMalayalamScript(text);
-    const textHasEn = /[A-Za-z]{2,}/.test(text);
-    const hasMalayalam = !isArabicMode && (textHasMl || (lang === 'ml' && !textHasEn));
-    const ttsText = hasMalayalam ? normalizeMalayalamForTts(text) : text;
-
-    const sarvamKey = getSarvamKey();
     const vibeyLsKey = getVibeyLsKey();
+    const sarvamKey = getSarvamKey();
     const googleTtsKey = getGoogleTtsKey();
     const openAiKey = getOpenAiKey();
     const hasGemini = Boolean(geminiAudioAi) && Date.now() >= geminiTtsCooldownUntil;
@@ -1583,113 +1546,49 @@ export async function synthesizeSpeechAudio(
     type ProviderFn = () => Promise<TtsAudioResult>;
     const providers: Array<{ name: string; fn: ProviderFn }> = [];
 
-    if (isArabicMode) {
+    // 1. Primary single-voice multilingual Vibey engine (Kore): speaks EN + ML + AR seamlessly in one voice!
+    if (hasGemini) {
       providers.push({
-        name: 'Edge-Neural-TTS-Arabic',
-        fn: () => synthesizeWithEdgeTts(text, 'ar'),
-      });
-      providers.push({
-        name: 'Google-Translate-TTS-Arabic',
-        fn: () => synthesizeWithGoogleTranslateTts(text, 'ar'),
-      });
-      if (hasGemini) {
-        providers.push({
-          name: 'Gemini-TTS',
-          fn: () => synthesizeWithGemini(text, 'ar', voice),
-        });
-      }
-      if (vibeyLsKey) {
-        providers.push({
-          name: 'ElevenLabs',
-          fn: () => synthesizeWithElevenLabs(vibeyLsKey, text, 'ar'),
-        });
-      }
-      if (googleTtsKey) {
-        providers.push({
-          name: 'Google-Cloud-TTS',
-          fn: () => synthesizeWithGoogleCloudTts(googleTtsKey, text, 'ar'),
-        });
-      }
-    } else if (hasMalayalam) {
-      if (sarvamKey) {
-        providers.push({
-          name: 'Sarvam-AI',
-          fn: () => synthesizeWithSarvam(sarvamKey, ttsText),
-        });
-      }
-      providers.push({
-        name: 'Edge-Neural-TTS',
-        fn: () => synthesizeWithEdgeTts(ttsText, 'ml'),
-      });
-      providers.push({
-        name: 'Google-Translate-TTS',
-        fn: () => synthesizeWithGoogleTranslateTts(ttsText, 'ml'),
-      });
-      if (hasGemini) {
-        providers.push({
-          name: 'Gemini-TTS',
-          fn: () => synthesizeWithGemini(ttsText, lang, voice),
-        });
-      }
-      if (vibeyLsKey) {
-        providers.push({
-          name: 'ElevenLabs',
-          fn: () => synthesizeWithElevenLabs(vibeyLsKey, ttsText, lang),
-        });
-      }
-      if (googleTtsKey) {
-        providers.push({
-          name: 'Google-Cloud-TTS',
-          fn: () => synthesizeWithGoogleCloudTts(googleTtsKey, ttsText, lang),
-        });
-      }
-      if (openAiKey) {
-        providers.push({
-          name: 'OpenAI-TTS',
-          fn: () => synthesizeWithOpenAi(openAiKey, ttsText),
-        });
-      }
-    } else {
-      providers.push({
-        name: 'Edge-Neural-TTS',
-        fn: () => synthesizeWithEdgeTts(text, 'en'),
-      });
-      if (vibeyLsKey) {
-        providers.push({
-          name: 'ElevenLabs',
-          fn: () => synthesizeWithElevenLabs(vibeyLsKey, text, lang),
-        });
-      }
-      if (hasGemini) {
-        providers.push({
-          name: 'Gemini-TTS',
-          fn: () => synthesizeWithGemini(text, lang, voice),
-        });
-      }
-      if (openAiKey) {
-        providers.push({
-          name: 'OpenAI-TTS',
-          fn: () => synthesizeWithOpenAi(openAiKey, text),
-        });
-      }
-      if (googleTtsKey) {
-        providers.push({
-          name: 'Google-Cloud-TTS',
-          fn: () => synthesizeWithGoogleCloudTts(googleTtsKey, text, lang),
-        });
-      }
-      providers.push({
-        name: 'Google-Translate-TTS',
-        fn: () => synthesizeWithGoogleTranslateTts(text, 'en'),
+        name: 'Gemini-TTS',
+        fn: () => synthesizeWithGemini(ttsText, lang, voice),
       });
     }
 
-    if (hasGemini && !providers.some((p) => p.name === 'Gemini-TTS')) {
+    // 2. Unlimited free single-voice multilingual backup (AvaMultilingualNeural)
+    providers.push({
+      name: 'Edge-Neural-TTS-Unified',
+      fn: () => synthesizeWithEdgeTts(ttsText, lang),
+    });
+
+    // 3. Language-specific fallbacks only if both primary engines fail
+    if (hasMalayalam && !hasArabic && sarvamKey) {
       providers.push({
-        name: 'Gemini-TTS',
-        fn: () => synthesizeWithGemini(text, lang, voice),
+        name: 'Sarvam-AI',
+        fn: () => synthesizeWithSarvam(sarvamKey, ttsText),
       });
     }
+    if (vibeyLsKey) {
+      providers.push({
+        name: 'ElevenLabs',
+        fn: () => synthesizeWithElevenLabs(vibeyLsKey, ttsText, lang),
+      });
+    }
+    if (googleTtsKey) {
+      providers.push({
+        name: 'Google-Cloud-TTS',
+        fn: () => synthesizeWithGoogleCloudTts(googleTtsKey, ttsText, lang),
+      });
+    }
+    if (openAiKey && !hasMalayalam) {
+      providers.push({
+        name: 'OpenAI-TTS',
+        fn: () => synthesizeWithOpenAi(openAiKey, ttsText),
+      });
+    }
+    providers.push({
+      name: 'Google-Translate-TTS',
+      fn: () => synthesizeWithGoogleTranslateTts(ttsText, hasArabic ? 'ar' : hasMalayalam ? 'ml' : 'en'),
+    });
 
     for (const provider of providers) {
       try {
