@@ -490,15 +490,18 @@ bool isConfigReady() {
 
 void ensureWifi() {
   if (!isConfigReady()) return;
-  if (WiFi.status() == WL_CONNECTED) return;
+  wl_status_t st = WiFi.status();
+  if (st == WL_CONNECTED) return;
 
   unsigned long now = millis();
-  if (lastWifiTry != 0 && now - lastWifiTry < WIFI_RETRY_MS) return;
+  if (lastWifiTry != 0 && now - lastWifiTry < 15000) return;
   lastWifiTry = now;
 
   Serial.printf("[WIFI] Connecting to %s ...\n", VIBEY_WIFI_SSID);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
+  WiFi.disconnect(false, false);
+  delay(80);
   WiFi.begin(VIBEY_WIFI_SSID, VIBEY_WIFI_PASSWORD);
 }
 

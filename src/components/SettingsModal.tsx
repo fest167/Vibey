@@ -91,14 +91,24 @@ export function SettingsModal({
   const [pingSuccess, setPingSuccess] = useState(false);
   const [connectionMode, setConnectionMode] = useState<'wireless' | 'usb'>('usb');
   const [wsServerUrl, setWsServerUrl] = useState<string>(() => {
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    const defaultUrl = isLocalHost
+      ? 'http://localhost:3001'
+      : 'https://vibey-clbg.onrender.com';
     try {
       const saved = localStorage.getItem(WS_URL_STORAGE_KEY);
-      if (!saved || saved === 'http://localhost:3001') {
-        return 'https://vibey-clbg.onrender.com';
+      if (
+        !saved ||
+        (isLocalHost && saved === 'https://vibey-clbg.onrender.com') ||
+        (!isLocalHost && saved === 'http://localhost:3001')
+      ) {
+        return defaultUrl;
       }
       return saved;
     } catch {
-      return 'https://vibey-clbg.onrender.com';
+      return defaultUrl;
     }
   });
   const [wsHealthResult, setWsHealthResult] = useState<{
