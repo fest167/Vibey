@@ -115,6 +115,18 @@ export interface SiteAssistantConfig {
   customPersonaNote: string;
 }
 
+export interface HeartPdfDocument {
+  id: string;
+  title: string;
+  fileName: string;
+  language: string;
+  summary: string;
+  extractedText: string;
+  enabled: boolean;
+  pageCount?: number;
+  uploadedAt: number;
+}
+
 export interface SiteConfig {
   texts: Record<Language, SiteLocalizedTexts>;
   design: SiteDesignConfig;

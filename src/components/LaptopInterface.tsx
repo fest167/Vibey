@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
 import {
-  BookOpen,
   Bookmark,
+  Heart,
+  Lock,
   Mic,
   MicOff,
   Send,
   Settings,
+  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
@@ -115,23 +117,32 @@ export function LaptopInterface({
 
   return (
     <div className="hidden lg:flex flex-col h-[100dvh] w-full overflow-hidden">
-      {/* Clean Desktop Header */}
-      <header className="vibey-header-bar shrink-0 h-16 px-5 xl:px-8 border-b backdrop-blur-md flex items-center justify-between gap-4 xl:gap-8">
-        <div className="flex items-baseline gap-2.5 shrink-0">
-          <span
-            className="text-2xl font-extrabold tracking-tight whitespace-nowrap"
-            style={{ color: 'var(--vibey-text-primary)' }}
-          >
-            {texts.brandName}
-          </span>
-          {texts.subtitle && (
+      {/* Clean Cute Vibey Desktop Header */}
+      <header className="vibey-header-bar shrink-0 h-16 px-5 xl:px-8 border-b backdrop-blur-md flex items-center justify-between gap-4 xl:gap-8 shadow-[0_4px_20px_rgba(92,58,36,0.04)]">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-100 to-orange-100 border border-amber-200/80 p-0.5 shadow-xs overflow-hidden flex items-center justify-center">
+            <img
+              src="/assets/vibey/main.png"
+              alt={texts.brandName}
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div className="flex items-baseline gap-2">
             <span
-              className="text-xs font-bold whitespace-nowrap hidden xl:inline"
-              style={{ color: 'var(--vibey-text-secondary)' }}
+              className="text-2xl font-extrabold tracking-tight whitespace-nowrap"
+              style={{ color: 'var(--vibey-text-primary)' }}
             >
-              {texts.subtitle}
+              {texts.brandName}
             </span>
-          )}
+            {texts.subtitle && (
+              <span
+                className="text-xs font-bold whitespace-nowrap hidden xl:inline"
+                style={{ color: 'var(--vibey-text-secondary)' }}
+              >
+                {texts.subtitle}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Center Language Switch + Mode Controls */}
@@ -183,27 +194,29 @@ export function LaptopInterface({
           </button>
         </div>
 
-        {/* Right Primary Actions: Admin Studio + Treasury + Clear Chat */}
+        {/* Right Primary Actions: Admin Studio + Admin-Only Heart + Clear Chat */}
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onOpenSettings}
             title={isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് എഡിറ്റർ' : 'Admin Design & Text Studio'}
-            className="px-3.5 py-2 rounded-full border text-xs font-extrabold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-white/80 hover:bg-white border-[#e6ccb3] text-[#613f29]"
+            className="px-3.5 py-2 rounded-full border text-xs font-extrabold flex items-center gap-1.5 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer bg-white/85 hover:bg-white border-[#e6ccb3] text-[#613f29] shadow-xs"
           >
-            <Settings className="w-3.5 h-3.5" />
+            <Settings className="w-3.5 h-3.5 text-amber-600" />
             <span>{isMl ? 'അഡ്മിൻ' : 'Admin'}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenTreasury}
-            className="px-4 py-2 rounded-full bg-amber-100/90 hover:bg-amber-200/80 border border-amber-300/70 text-xs font-extrabold text-[#5c3a24] flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={isMl ? 'അഡ്മിൻ ഹാർട്ട് (PDF നോളജ് & ദുആ)' : 'Admin Heart (PDF Knowledge & Bookmarks)'}
+            className="px-4 py-2 rounded-full bg-rose-50/95 hover:bg-rose-100 border border-rose-200/90 text-xs font-extrabold text-rose-800 flex items-center gap-1.5 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
-            <BookOpen className="w-4 h-4 text-amber-700" />
+            <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-400" />
             <span>{texts.treasuryTitle}</span>
+            <Lock className="w-3 h-3 text-rose-400" />
             {treasuryCount > 0 && (
-              <span className="tabular-nums text-[#8b4f18]">· {treasuryCount}</span>
+              <span className="tabular-nums text-rose-600">· {treasuryCount}</span>
             )}
           </button>
 
@@ -221,8 +234,12 @@ export function LaptopInterface({
 
       {/* Two-Column Laptop Companion Studio */}
       <div className="flex-1 min-h-0 max-w-7xl w-full mx-auto grid grid-cols-12 gap-5 xl:gap-7 px-5 xl:px-8 py-4 xl:py-5">
-        {/* Left 7 Cols: Interactive Vibey Hero Stage + Mic & Text Dock */}
-        <section className="vibey-card-surface col-span-7 flex flex-col justify-between backdrop-blur-md border p-4 xl:p-6 shadow-[0_14px_38px_rgba(92,58,36,0.06)] min-h-0">
+        {/* Left 7 Cols: Cute Interactive Vibey Hero Stage + Mic & Text Dock */}
+        <section className="vibey-card-surface relative overflow-hidden col-span-7 flex flex-col justify-between backdrop-blur-md border p-4 xl:p-6 shadow-[0_18px_46px_rgba(217,119,6,0.09)] min-h-0">
+          <Sparkles
+            aria-hidden="true"
+            className="pointer-events-none absolute top-4 right-5 w-5 h-5 text-amber-400/60 animate-pulse"
+          />
           <div className="flex-1 min-h-0 flex items-center justify-center">
             <VibeyStage
               vibeyState={vibeyState}
@@ -259,7 +276,7 @@ export function LaptopInterface({
                   type="button"
                   disabled={isThinking}
                   onClick={() => onSendMessage(chip.prompt)}
-                  className="px-3.5 py-1.5 rounded-full bg-white/85 hover:bg-white border border-[#ebd2bc] text-xs font-bold text-[#613f29] shadow-xs hover:shadow-sm transition-all whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  className="px-3.5 py-1.5 rounded-full bg-white/90 hover:bg-white border border-[#ebd2bc] text-xs font-bold text-[#613f29] shadow-xs hover:shadow-sm hover:-translate-y-0.5 transition-all whitespace-nowrap cursor-pointer disabled:opacity-50"
                 >
                   {chip.label}
                 </button>

@@ -180,18 +180,33 @@ function normalize(value: string): string {
 }
 
 const DEVELOPER_QUESTION_REGEX =
-  /\b(who\s+(developed|created|made|built|programmed|coded|designed)\s+(you|vibey)|who\s+is\s+your\s+(developer|creator|maker|author)|your\s+developer)\b|നിന്നെ\s*(ആരാണ്|ആരാ)\s*(ഉണ്ടാക്കിയത്|നിർമ്മിച്ചത്|വികസിപ്പിച്ചത്|തയ്യാറാക്കിയത്)|നിന്റെ\s*(ഡെവലപ്പർ|സ്രഷ്ടാവ്)\s*ആര/i;
+  /\b(who\s+(developed|created|made|built|programmed|coded|designed)\s+(you|vibey)|who\s+is\s+your\s+(developer|creator|maker|author|designer)|your\s+(developer|designer))\b|നിന്നെ\s*(ആരാണ്|ആരാ)\s*(ഉണ്ടാക്കിയത്|നിർമ്മിച്ചത്|വികസിപ്പിച്ചത്|തയ്യാറാക്കിയത്|ഡിസൈൻ\s*ചെയ്തത്|രൂപകൽപ്പന\s*ചെയ്തത്)|നിന്റെ\s*(ഡെവലപ്പർ|സ്രഷ്ടാവ്|ഡിസൈനർ)\s*ആര/i;
+
+const IDENTITY_QUESTION_REGEX =
+  /\b(who\s+are\s+you|what\s+are\s+you|tell\s+me\s+about\s+yourself|introduce\s+yourself|what\s+is\s+vibey(?:\s+ai)?)\b|നീ\s*ആരാണ്|നീ\s*ആരാ|ആരാണ്\s*നീ|വൈബി\s*എന്താണ്|നിന്നെ\s*ക്കുറിച്ച്\s*പറയൂ/i;
 
 export function getLocalPresetAnswer(text: string, language: Language): PresetReply | null {
   const normalized = normalize(text);
   if (DEVELOPER_QUESTION_REGEX.test(normalized)) {
     return language === 'ml'
       ? {
-          text: 'എന്നെ വികസിപ്പിച്ചത് മിസ്റ്റർ അജ്മി, സർ ഫിസാൻ, ശംസുദ്ദീൻ, സിനാൻ പി. എന്നിവരാണ്!',
+          text: 'എന്നെ രൂപകൽപ്പന ചെയ്തതും വികസിപ്പിച്ചതും MISTER AJMI, FIZZ!, SHAAMS, SINAN എന്നിവരാണ്! Let’s explore knowledge, let’s live with values.',
           mood: 'happy',
         }
       : {
-          text: 'I was developed by Mr. Ajmi, Sr. Fizan, Shamsudheen, and Sinan P!',
+          text: 'I was designed by MISTER AJMI, FIZZ!, SHAAMS, and SINAN! Let’s explore knowledge. Let’s live with values.',
+          mood: 'happy',
+        };
+  }
+
+  if (IDENTITY_QUESTION_REGEX.test(normalized)) {
+    return language === 'ml'
+      ? {
+          text: 'ഞാൻ വൈബി AI — VIBE IN VALUES ക്യാമ്പയിന്റെ ഔദ്യോഗിക Mascot Character ആയ വൈബിയുടെ ഡിജിറ്റൽ രൂപത്തിലുള്ള AI കൂട്ടുകാരനാണ്. കാരുണ്യം, അറിവ്, സഹാനുഭൂതി, മൂല്യബോധം എന്നിവ ഉയർത്തിപ്പിടിക്കുന്ന ക്യാമ്പയിന്റെ ആശയങ്ങളിൽ നിന്നാണ് എന്നെ രൂപകൽപ്പന ചെയ്തിരിക്കുന്നത്. ഇസ്‌ലാം, ഈമാൻ, ഇബാദത്തുകൾ, ഇസ്‌ലാമിക ചരിത്രം, ധാർമിക മൂല്യങ്ങൾ തുടങ്ങി വിവിധ വിഷയങ്ങളിൽ നിങ്ങൾക്ക് എന്നോട് സംവദിക്കാം; എനിക്ക് നൽകിയിട്ടുള്ള അംഗീകൃത വിജ്ഞാനശേഖരത്തെ അടിസ്ഥാനമാക്കിയാണ് ഞാൻ മറുപടികൾ നൽകുന്നത്. ഞാൻ ഒരു മനുഷ്യനോ മതപണ്ഡിതനോ അല്ല, വൈബി എന്ന കഥാപാത്രത്തിന്റെ AI രൂപമാണ്. അറിവിനെ അറിയാം. മൂല്യങ്ങളോടെ ജീവിക്കാം.',
+          mood: 'happy',
+        }
+      : {
+          text: 'I am VIBEY AI, the digital companion of VIBEY, the official mascot of the VIBE IN VALUES campaign. Inspired by kindness, knowledge, and timeless values, I help you explore Islam, faith, worship, Islamic history, and everyday values based on the curated knowledge provided to my system. I am an AI representation of the VIBEY character, not a human or an Islamic scholar. Let’s explore knowledge. Let’s live with values.',
           mood: 'happy',
         };
   }

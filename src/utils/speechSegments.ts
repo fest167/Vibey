@@ -38,7 +38,9 @@ export function normalizeArabicForTts(arabicText: string): string {
  * Formats chapter:verse colons (e.g. "2:255") so Malayalam TTS speaks "അധ്യായം" instead of "colon".
  */
 export function normalizeMalayalamForTts(text: string): string {
-  return text.replace(/(\d+)\s*:\s*(\d+)/g, '$1 അധ്യായം $2');
+  return text
+    .replace(/vibey|vibeey|വിബി/gi, 'വൈബി')
+    .replace(/(\d+)\s*:\s*(\d+)/g, '$1 അധ്യായം $2');
 }
 
 function splitLongText(text: string, firstChunkMax: number, nextChunkMax: number, isFirstOverall: boolean): string[] {

@@ -737,7 +737,7 @@ export function SettingsModal({
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
-                          Treasury Title
+                          Heart Title (Admin Knowledge Drawer)
                         </label>
                         <input
                           type="text"

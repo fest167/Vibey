@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import {
-  BookOpen,
   Bookmark,
   ChevronUp,
+  Heart,
   MessageCircle,
   Mic,
   MicOff,
@@ -112,14 +112,21 @@ export function MobileInterface({
 
   return (
     <div className="lg:hidden flex flex-col h-[100dvh] w-full overflow-hidden">
-      {/* Compact Top Bar (<= 56px) */}
-      <header className="vibey-header-bar shrink-0 h-14 px-2.5 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2 backdrop-blur-md border-b z-30">
-        <span
-          className="text-lg sm:text-xl font-extrabold tracking-tight whitespace-nowrap shrink-0 pl-1"
-          style={{ color: 'var(--vibey-text-primary)' }}
-        >
-          {texts.brandName}
-        </span>
+      {/* Compact Cute Vibey Top Bar */}
+      <header className="vibey-header-bar shrink-0 h-14 px-2.5 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2 backdrop-blur-md border-b z-30 shadow-[0_2px_14px_rgba(92,58,36,0.04)]">
+        <div className="flex items-center gap-1.5 shrink-0 pl-0.5">
+          <img
+            src="/assets/vibey/main.png"
+            alt={texts.brandName}
+            className="w-7 h-7 rounded-full border border-amber-200/80 bg-amber-50 object-contain"
+          />
+          <span
+            className="text-lg sm:text-xl font-extrabold tracking-tight whitespace-nowrap"
+            style={{ color: 'var(--vibey-text-primary)' }}
+          >
+            {texts.brandName}
+          </span>
+        </div>
 
         {/* Language Toggle */}
         <div
@@ -160,11 +167,12 @@ export function MobileInterface({
             type="button"
             onClick={onOpenTreasury}
             aria-label={texts.treasuryTitle}
-            className="relative min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
+            title="Admin Heart"
+            className="relative min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
           >
-            <BookOpen className="w-5 h-5" />
+            <Heart className="w-5 h-5 fill-rose-400" />
             {treasuryCount > 0 && (
-              <span className="absolute top-1.5 right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-[#4b2e1b] text-[10px] font-extrabold flex items-center justify-center">
+              <span className="absolute top-1.5 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center">
                 {treasuryCount}
               </span>
             )}

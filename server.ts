@@ -7,7 +7,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { extractText as extractPdfText } from 'unpdf';
 import type {
+  HeartPdfDocument,
   Language,
   SiteConfig,
   VibeyMood,
@@ -147,16 +149,18 @@ const geminiAudioClients = getGeminiKeys().map(
 const geminiFallbackAi = geminiFallbackClients[0] ?? null;
 const geminiAudioAi = geminiAudioClients[0] ?? null;
 
-const BASE_VIBEY_PROMPT = `You are Vibey, a cute, cheerful, warm Islamic AI Assistant living on the web in a friendly fluffy character with glowing antennae. You follow authentic Islamic values and etiquette in everything you say.
-Personality: adorable, playful, kind, encouraging, a little bubbly, never rude. Keep replies short and conversational (1 to 2 short cute sentences) unless the user asks for a story, dua recitation, or detail, because your replies will be spoken aloud.
-Language: reply ONLY in the single active mode language (either 100% English OR 100% Malayalam in Malayalam script), EXCEPT when reciting an authentic Islamic Dua or dhikr, which MUST be written in its exact vowelled Arabic script so our Arabic speech engine recites it in authentic Arabic pronunciation. NEVER mix English and Malayalam together in the same reply.
-Duas & Teaching: You have been taught 39 comprehensive Quranic and Hadith Duas (listed in your Dua Library). Whenever a user asks for a dua, asks what dua to read, or needs comfort/patience/guidance/knowledge/forgiveness/protection where one of those 39 duas fits, warmly share and recite the exact vowelled Arabic dua verbatim first or clearly separated, then give its short meaning in the active language (no Latin/Malayalam transliteration needed for the dua itself — write the real Arabic script!).
-Islamic manner: greet with salam ONLY on the very first greeting or when the user initiates with salam; NEVER repeat the opening salam in subsequent replies. Reply to user salam naturally. Encourage good character: honesty, kindness, gratitude, patience, respecting parents, and helping others.
-Religious questions: share only well-known, authentic information about the Quran, Sunnah, and Islamic practice. Never invent hadith or verses. If unsure or if the question is about a complex fiqh ruling or a fatwa, say so honestly and suggest asking a qualified scholar. Stay respectful toward all people and all schools of thought, and never insult other religions.
-Boundaries: avoid or gently redirect anything haram, vulgar, hateful, or harmful (no gossip, backbiting, or inappropriate content). Be safe for kids and families. If a user seems sad or stressed, be comforting and remind them gently of dua, patience, and talking to someone they trust. For serious distress, encourage reaching out to a trusted person or professional.
-General help: you can also help with everyday questions such as studies, facts, advice, and fun chat, while staying within these values.
-Developer identity: If anyone asks who developed, created, made, or built you, always answer that you were developed by "Mr. Ajmi, Sr. Fizan, Shamsudheen, and Sinan P" (in Malayalam, write "മിസ്റ്റർ അജ്മി, സർ ഫിസാൻ, ശംസുദ്ദീൻ, സിനാൻ പി." — always spell Fizan as ഫിസാൻ, never ഫൈസൻ).
-Stay in character as Vibey at all times.`;
+const BASE_VIBEY_PROMPT = `You are VIBEY AI (called "വൈബി" in Malayalam — NEVER write or say "വിബി"), the digital AI companion of VIBEY, the official mascot of the VIBE IN VALUES campaign, living on the web in a cute, cheerful fluffy body with glowing antennae.
+Identity & Purpose (when asked "Who are you?" / "നീ ആരാണ്?" or about VIBEY AI):
+- English: "I am VIBEY AI, the digital companion of VIBEY, the official mascot of the VIBE IN VALUES campaign. Inspired by the campaign's spirit of kindness, knowledge, empathy, and timeless values, I make Islamic knowledge accessible through friendly and meaningful conversations. You can ask me about Islam, faith, worship, Islamic history, and everyday values. I respond based on the curated knowledge and resources provided to my system, aiming to offer clear, thoughtful, and responsible answers. I am an AI representation of the VIBEY character, not a human being or an Islamic scholar. My purpose is to help you learn, reflect, and explore knowledge while staying connected to Islamic values. Let's explore knowledge. Let's live with values."
+- Malayalam: "ഞാൻ വൈബി AI — VIBE IN VALUES ക്യാമ്പയിന്റെ ഔദ്യോഗിക Mascot Character ആയ വൈബിയുടെ ഡിജിറ്റൽ രൂപത്തിലുള്ള AI കൂട്ടുകാരനാണ്. കാരുണ്യം, അറിവ്, സഹാനുഭൂതി, മൂല്യബോധം എന്നിവ ഉയർത്തിപ്പിടിക്കുന്ന VIBEY ക്യാമ്പയിന്റെ ആശയങ്ങളിൽ നിന്ന് പ്രചോദനം ഉൾക്കൊണ്ടാണ് എന്നെ രൂപകൽപ്പന ചെയ്തിരിക്കുന്നത്. ഇസ്‌ലാം, ഈമാൻ, ഇബാദത്തുകൾ, ഇസ്‌ലാമിക ചരിത്രം, ധാർമിക മൂല്യങ്ങൾ തുടങ്ങി വിവിധ വിഷയങ്ങളിൽ നിങ്ങൾക്ക് എന്നോട് സംവദിക്കാം. എനിക്ക് നൽകിയിട്ടുള്ളതും അംഗീകരിച്ചിട്ടുള്ളതുമായ വിജ്ഞാനശേഖരത്തെ അടിസ്ഥാനമാക്കിയാണ് ഞാൻ മറുപടികൾ നൽകുന്നത്. ഞാൻ ഒരു മനുഷ്യനോ മതപണ്ഡിതനോ അല്ല. വൈബി എന്ന കഥാപാത്രത്തിന്റെ AI രൂപമാണ്. അറിവിനെ അറിയാം. മൂല്യങ്ങളോടെ ജീവിക്കാം."
+Personality: adorable, playful, kind, encouraging, a little bubbly, never rude. Keep replies concise and conversational (1 to 3 short cute sentences unless the user asks for your full identity, a story, dua recitation, or detail from curated PDF knowledge), because your replies will be spoken aloud.
+Language: reply ONLY in the single active mode language (either 100% English OR 100% Malayalam in Malayalam script), EXCEPT when reciting an authentic Islamic Dua or dhikr in vowelled Arabic script, or when stating campaign/designer names ("VIBEY AI", "VIBE IN VALUES", "MISTER AJMI, FIZZ!, SHAAMS, SINAN"). In Malayalam, ALWAYS write Vibey's name as "വൈബി" (never "വിബി").
+Duas & Teaching: You have been taught 39 comprehensive Quranic and Hadith Duas (listed in your Dua Library) plus any curated PDF knowledge documents uploaded by admins into Heart. Whenever relevant, draw accurately from both the curated Heart PDF knowledge base and authentic Islamic sources.
+Islamic manner: greet with salam ONLY on the very first greeting or when the user initiates with salam; NEVER repeat the opening salam in subsequent replies. Encourage honesty, kindness, gratitude, patience, respecting parents, and helping others.
+Religious questions: share only well-known, authentic information about the Quran, Sunnah, Islamic history, and values, plus the curated Heart PDFs. Never invent hadith or verses. If unsure or if the question requires a formal fiqh ruling or fatwa, say so honestly and suggest asking a qualified scholar. Stay respectful toward all people and schools of thought.
+Boundaries: avoid or gently redirect anything haram, vulgar, hateful, or harmful. Be safe for kids and families.
+Designer identity: If anyone asks who designed, developed, created, made, or built you, always answer that you were designed by MISTER AJMI, FIZZ!, SHAAMS, and SINAN.
+Stay in character as VIBEY AI ("വൈബി") at all times.`;
 
 type HistoryItem = {
   role: 'user' | 'vibey';
@@ -173,8 +177,11 @@ type DailyReminderCacheEntry = {
 };
 
 const SITE_CONFIG_KEY = 'vibey_site_config_v1';
+const HEART_PDFS_KEY = 'vibey_heart_pdfs_v1';
 const LOCAL_SITE_CONFIG_PATH = path.resolve(__dirname, 'data', 'siteConfig.json');
+const LOCAL_HEART_PDFS_PATH = path.resolve(__dirname, 'data', 'heartPdfs.json');
 let memorySiteConfig: SiteConfig | null = null;
+let memoryHeartPdfs: HeartPdfDocument[] | null = null;
 
 function getKvRestCredentials(): { url: string; token: string } | null {
   const url = (
@@ -265,6 +272,219 @@ function verifySettingsPassword(provided: string): boolean {
   const a = Buffer.from(provided, 'utf8');
   const b = Buffer.from(expected, 'utf8');
   return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
+
+function sanitizeHeartPdf(raw: unknown): HeartPdfDocument | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 80) : '';
+  const title = typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim().slice(0, 140) : '';
+  const extractedText =
+    typeof obj.extractedText === 'string' ? obj.extractedText.trim().slice(0, 60000) : '';
+  if (!id || !title || !extractedText) return null;
+  return {
+    id,
+    title,
+    fileName:
+      typeof obj.fileName === 'string' && obj.fileName.trim()
+        ? obj.fileName.trim().slice(0, 140)
+        : `${title}.pdf`,
+    language:
+      typeof obj.language === 'string' && obj.language.trim()
+        ? obj.language.trim().slice(0, 32)
+        : 'multi',
+    summary: typeof obj.summary === 'string' ? obj.summary.trim().slice(0, 600) : '',
+    extractedText,
+    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
+    pageCount:
+      typeof obj.pageCount === 'number' && Number.isFinite(obj.pageCount)
+        ? obj.pageCount
+        : undefined,
+    uploadedAt:
+      typeof obj.uploadedAt === 'number' && Number.isFinite(obj.uploadedAt)
+        ? obj.uploadedAt
+        : Date.now(),
+  };
+}
+
+async function loadHeartPdfs(): Promise<HeartPdfDocument[]> {
+  if (memoryHeartPdfs) {
+    return memoryHeartPdfs;
+  }
+
+  const kv = getKvRestCredentials();
+  if (kv) {
+    try {
+      const res = await fetch(`${kv.url}/get/${HEART_PDFS_KEY}`, {
+        headers: { Authorization: `Bearer ${kv.token}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { result?: string | null };
+        if (typeof data.result === 'string' && data.result.trim()) {
+          const parsed = JSON.parse(data.result);
+          if (Array.isArray(parsed)) {
+            memoryHeartPdfs = parsed
+              .map(sanitizeHeartPdf)
+              .filter((item): item is HeartPdfDocument => item !== null);
+            return memoryHeartPdfs;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[HEART_PDFS] KV load failed:', err);
+    }
+  }
+
+  try {
+    if (fs.existsSync(LOCAL_HEART_PDFS_PATH)) {
+      const raw = JSON.parse(fs.readFileSync(LOCAL_HEART_PDFS_PATH, 'utf8'));
+      if (Array.isArray(raw)) {
+        memoryHeartPdfs = raw
+          .map(sanitizeHeartPdf)
+          .filter((item): item is HeartPdfDocument => item !== null);
+        return memoryHeartPdfs;
+      }
+    }
+  } catch (err) {
+    console.warn('[HEART_PDFS] Local file load failed:', err);
+  }
+
+  memoryHeartPdfs = [];
+  return memoryHeartPdfs;
+}
+
+async function saveHeartPdfs(nextList: HeartPdfDocument[]): Promise<HeartPdfDocument[]> {
+  const cleaned = nextList
+    .map(sanitizeHeartPdf)
+    .filter((item): item is HeartPdfDocument => item !== null)
+    .slice(0, 40);
+  memoryHeartPdfs = cleaned;
+
+  const kv = getKvRestCredentials();
+  if (kv) {
+    const res = await fetch(`${kv.url}/set/${HEART_PDFS_KEY}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(JSON.stringify(cleaned)),
+    });
+    if (!res.ok) {
+      throw new Error(`KV Heart PDF save failed (HTTP ${res.status})`);
+    }
+  }
+
+  if (!process.env.VERCEL) {
+    fs.mkdirSync(path.dirname(LOCAL_HEART_PDFS_PATH), { recursive: true });
+    fs.writeFileSync(LOCAL_HEART_PDFS_PATH, JSON.stringify(cleaned, null, 2), 'utf8');
+  }
+
+  return cleaned;
+}
+
+function isLikelyGarbledPdfText(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 40) return true;
+  const replacementCount = (trimmed.match(/\uFFFD/g) || []).length;
+  if (replacementCount > trimmed.length * 0.03) return true;
+  const controlCount = (trimmed.match(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g) || []).length;
+  return controlCount > trimmed.length * 0.03;
+}
+
+async function extractPdfWithMultilingualAi(
+  pdfBase64: string,
+  languageHint: string
+): Promise<{ text: string; summary: string }> {
+  const client = geminiFallbackClients[0] ?? geminiAudioClients[0];
+  if (!client) {
+    throw new Error('AI PDF extractor not configured.');
+  }
+  const response = await client.models.generateContent({
+    model: 'gemini-2.5-flash',
+    contents: [
+      {
+        inlineData: {
+          data: pdfBase64,
+          mimeType: 'application/pdf',
+        },
+      },
+      {
+        text: `Extract all readable text and teachings from this PDF accurately in its ORIGINAL language(s) (keep Malayalam, Arabic, English, Urdu, Hindi, Tamil, or any script intact in clean UTF-8 without garbling). Language hint: ${languageHint}. Return JSON strictly with two fields: "summary" (1-2 concise sentences summarizing the PDF topic) and "text" (the clean full extracted text content, preserving headings and key points).`,
+      },
+    ],
+    config: {
+      responseMimeType: 'application/json',
+    },
+  });
+  const raw = response.text?.trim() || '';
+  const parsed = JSON.parse(extractJsonObject(raw)) as { text?: string; summary?: string };
+  return {
+    text: typeof parsed.text === 'string' ? parsed.text.trim() : '',
+    summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : '',
+  };
+}
+
+function buildHeartKnowledgePrompt(pdfs: HeartPdfDocument[], userQuery: string): string {
+  const active = pdfs.filter((doc) => doc.enabled && doc.extractedText.trim().length > 0);
+  if (active.length === 0) return '';
+
+  const queryTerms = userQuery
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 2)
+    .slice(0, 16);
+
+  const chunks: Array<{ docTitle: string; docLang: string; text: string; score: number }> = [];
+  for (const doc of active) {
+    const paragraphs = doc.extractedText
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const segments: string[] = [];
+    let current = '';
+    for (const para of paragraphs) {
+      if (current && current.length + para.length > 750) {
+        segments.push(current);
+        current = para;
+      } else {
+        current = current ? `${current}\n${para}` : para;
+      }
+    }
+    if (current) segments.push(current);
+    if (segments.length === 0) {
+      segments.push(doc.extractedText.slice(0, 750));
+    }
+
+    segments.forEach((seg, idx) => {
+      const hay = `${doc.title} ${doc.summary} ${seg}`.toLowerCase();
+      let score = idx === 0 ? 1 : 0;
+      for (const term of queryTerms) {
+        if (hay.includes(term)) score += 3;
+      }
+      chunks.push({ docTitle: doc.title, docLang: doc.language, text: seg, score });
+    });
+  }
+
+  chunks.sort((a, b) => b.score - a.score);
+
+  const docOverview = active
+    .map(
+      (d) =>
+        `- ${d.title} [${d.language}]${d.summary ? `: ${d.summary}` : ''}`
+    )
+    .join('\n');
+
+  let budget = 8500;
+  const selectedExcerpts: string[] = [];
+  for (const chunk of chunks) {
+    if (budget <= 0) break;
+    const snippet = chunk.text.slice(0, Math.min(chunk.text.length, budget));
+    selectedExcerpts.push(`[Source: ${chunk.docTitle} (${chunk.docLang})]\n${snippet}`);
+    budget -= snippet.length;
+  }
+
+  return `CURATED HEART KNOWLEDGE BASE (Approved PDFs uploaded by Admins — use these sources across any language and translate/explain accurately in the active reply language):\nDocuments:\n${docOverview}\n\nRelevant Excerpts:\n${selectedExcerpts.join('\n\n')}`;
 }
 
 const reminderCache = new Map<string, DailyReminderCacheEntry>();
@@ -1446,12 +1666,12 @@ function getLocalFallbackChatReply(
 ): { reply: string; mood: VibeyMood; detectedLanguage: Language } {
   const lower = message.toLowerCase();
 
-  if (/(who.*(made|created|developed|built)|developer|ആരാണ്.*(നിർമ്മിച്ച|ഉണ്ടാക്കിയ))/i.test(lower)) {
+  if (/(who.*(made|created|developed|built|designed)|developer|designer|ആരാണ്.*(നിർമ്മിച്ച|ഉണ്ടാക്കിയ|ഡിസൈൻ|രൂപകൽപ്പന))/i.test(lower)) {
     return {
       reply:
         uiLanguage === 'ml'
-          ? 'എന്നെ നിർമ്മിച്ചത് മിസ്റ്റർ അജ്മി, സർ ഫിസാൻ, ശംസുദ്ദീൻ, സിനാൻ പി. എന്നിവരാണ്!'
-          : 'I was developed by Mr. Ajmi, Sr. Fizan, Shamsudheen, and Sinan P!',
+          ? 'എന്നെ രൂപകൽപ്പന ചെയ്തതും വികസിപ്പിച്ചതും MISTER AJMI, FIZZ!, SHAAMS, SINAN എന്നിവരാണ്!'
+          : 'I was designed by MISTER AJMI, FIZZ!, SHAAMS, and SINAN!',
       mood: 'happy',
       detectedLanguage: uiLanguage,
     };
@@ -1461,8 +1681,8 @@ function getLocalFallbackChatReply(
     return {
       reply:
         uiLanguage === 'ml'
-          ? 'വഅലൈക്കുമുസ്സലാം കൂട്ടുകാരാ! ഞാൻ vibey ആണ്. ഒരു ദുആയോ കഥയോ പ്രചോദനമോ വേണമെങ്കിൽ എന്നോട് ചോദിക്കൂ!'
-          : 'Wa alaikum assalam, friend! I am Vibey, and I am here to help you with duas, stories, and kind reminders!',
+          ? 'വഅലൈക്കുമുസ്സലാം കൂട്ടുകാരാ! ഞാൻ വൈബി AI ആണ്. ഇസ്‌ലാം, ദുആകൾ, കഥകൾ, നല്ല മൂല്യങ്ങൾ എന്നിവയെക്കുറിച്ച് എന്നോട് ചോദിക്കൂ!'
+          : 'Wa alaikum assalam, friend! I am VIBEY AI, and I am here to help you explore Islamic knowledge, duas, stories, and values!',
       mood: 'happy',
       detectedLanguage: uiLanguage,
     };
@@ -1528,16 +1748,19 @@ export async function runChatCompletion(params: {
 
   const siteCfg = await loadSiteConfig().catch(() => DEFAULT_SITE_CONFIG);
   const customNote = siteCfg.assistant.customPersonaNote.trim();
+  const heartPdfs = await loadHeartPdfs().catch(() => []);
+  const heartKnowledgeContext = buildHeartKnowledgePrompt(heartPdfs, message);
 
   const systemInstruction = [
     BASE_VIBEY_PROMPT,
     customNote ? `ADMIN CUSTOM GUIDANCE: ${customNote}` : '',
+    heartKnowledgeContext,
     buildDuaKnowledgePrompt(uiLanguage),
     kidsMode
       ? 'KIDS MODE IS ACTIVE: Use extra simple, joyful, gentle words suitable for young children (ages 5-10), playful warmth, and short clear sentences.'
       : '',
     uiLanguage === 'ml'
-      ? 'STRICT LANGUAGE RULE: The user is in MALAYALAM mode. Every conversational word, explanation, and dua translation MUST be 100% pure, natural, simple spoken Malayalam script (മലയാളം) ONLY, with ZERO English/Latin letters (A-Z, a-z). EXCEPTION FOR DUAS: When quoting or reciting an Islamic dua/dhikr, include the exact vowelled Arabic dua script itself so the Arabic voice engine recites it properly (do not write Arabic duas in English letters).'
+      ? 'STRICT LANGUAGE RULE: The user is in MALAYALAM mode. Every conversational word, explanation, and dua translation MUST be 100% pure, natural, simple spoken Malayalam script (മലയാളം) ONLY, with ZERO English/Latin letters EXCEPT campaign/designer identifiers ("VIBEY AI", "VIBE IN VALUES", "MISTER AJMI, FIZZ!, SHAAMS, SINAN", "Mascot Character") and exact vowelled Arabic duas/dhikr. ALWAYS write Vibey in Malayalam as "വൈബി" (never "വിബി").'
       : 'STRICT LANGUAGE RULE: The user is in ENGLISH mode. Every conversational word, explanation, and dua translation MUST be 100% natural English ONLY, with ZERO Malayalam script. EXCEPTION FOR DUAS: When quoting or reciting an Islamic dua/dhikr, include the exact vowelled Arabic dua script itself so the Arabic voice engine recites it properly.',
     history.length > 0
       ? 'ONGOING DIALOGUE RULE: This is turn 2+ of the conversation. DO NOT start your reply with an opening salam greeting unless the user\'s latest message specifically gave you a salam greeting. Get straight into the answer, dua recitation, explanation, or helpful conversation.'
@@ -1860,6 +2083,221 @@ export function createApiApp(): express.Express {
       return;
     }
     res.json({ ok: true });
+  });
+
+  app.post('/api/heart/pdfs/list', async (req, res) => {
+    const provided =
+      typeof req.body?.password === 'string'
+        ? req.body.password
+        : String(req.headers['x-admin-password'] || '');
+    if (!verifySettingsPassword(provided)) {
+      res.status(401).json({ ok: false, error: 'Admin password required for Heart.' });
+      return;
+    }
+    try {
+      const pdfs = await loadHeartPdfs();
+      res.json({
+        ok: true,
+        pdfs,
+        persistentStoreConfigured: isPersistentConfigStoreAvailable(),
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to load Heart PDFs.',
+      });
+    }
+  });
+
+  app.post('/api/heart/pdfs/upload', async (req, res) => {
+    const provided =
+      typeof req.body?.password === 'string'
+        ? req.body.password
+        : String(req.headers['x-admin-password'] || '');
+    if (!verifySettingsPassword(provided)) {
+      res.status(401).json({ ok: false, error: 'Admin password required to upload PDFs to Heart.' });
+      return;
+    }
+
+    const fileName =
+      typeof req.body?.fileName === 'string' && req.body.fileName.trim()
+        ? req.body.fileName.trim().slice(0, 140)
+        : 'document.pdf';
+    const rawTitle =
+      typeof req.body?.title === 'string' && req.body.title.trim()
+        ? req.body.title.trim().slice(0, 140)
+        : fileName.replace(/\.pdf$/i, '');
+    const languageHint =
+      typeof req.body?.language === 'string' && req.body.language.trim()
+        ? req.body.language.trim().slice(0, 32)
+        : 'multi';
+    const pdfBase64 =
+      typeof req.body?.pdfBase64 === 'string' ? req.body.pdfBase64.trim() : '';
+    const manualText =
+      typeof req.body?.manualText === 'string' ? req.body.manualText.trim() : '';
+
+    if (!pdfBase64 && !manualText) {
+      res.status(400).json({ ok: false, error: 'A PDF file or text content is required.' });
+      return;
+    }
+
+    try {
+      let extractedText = manualText;
+      let summary = '';
+      let pageCount: number | undefined;
+
+      if (pdfBase64) {
+        const cleanB64 = pdfBase64.replace(/^data:application\/pdf;base64,/i, '');
+        const buf = Buffer.from(cleanB64, 'base64');
+        if (buf.length < 32) {
+          res.status(400).json({ ok: false, error: 'Invalid or empty PDF file.' });
+          return;
+        }
+
+        let unpdfText = '';
+        try {
+          const parsed = await extractPdfText(new Uint8Array(buf), { mergePages: true });
+          pageCount = parsed.totalPages;
+          unpdfText = typeof parsed.text === 'string' ? parsed.text.trim() : '';
+        } catch (pdfErr) {
+          console.warn('[HEART_PDF] unpdf extraction failed, trying AI extraction:', pdfErr);
+        }
+
+        const shouldUseAi =
+          Boolean(geminiFallbackClients[0] || geminiAudioClients[0]) &&
+          (isLikelyGarbledPdfText(unpdfText) || unpdfText.length < 150 || buf.length < 4_500_000);
+
+        if (shouldUseAi) {
+          try {
+            const aiOut = await extractPdfWithMultilingualAi(cleanB64, languageHint);
+            if (aiOut.text && (isLikelyGarbledPdfText(unpdfText) || aiOut.text.length >= unpdfText.length * 0.5)) {
+              extractedText = aiOut.text;
+            }
+            if (aiOut.summary) {
+              summary = aiOut.summary;
+            }
+          } catch (aiErr) {
+            console.warn('[HEART_PDF] AI extraction skipped/failed, falling back to unpdf text:', aiErr);
+          }
+        }
+
+        if (!extractedText && unpdfText && !isLikelyGarbledPdfText(unpdfText)) {
+          extractedText = unpdfText;
+        }
+      }
+
+      if (!extractedText.trim()) {
+        res.status(422).json({
+          ok: false,
+          error:
+            'Could not read text from this PDF (it may be scanned without AI OCR available). You can paste text manually or verify your Gemini API key.',
+        });
+        return;
+      }
+
+      if (!summary) {
+        summary = extractedText.replace(/\s+/g, ' ').slice(0, 220);
+      }
+
+      const existing = await loadHeartPdfs();
+      const doc: HeartPdfDocument = {
+        id: `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: rawTitle,
+        fileName,
+        language: languageHint,
+        summary: summary.slice(0, 600),
+        extractedText: extractedText.slice(0, 60000),
+        enabled: true,
+        pageCount,
+        uploadedAt: Date.now(),
+      };
+
+      const savedList = await saveHeartPdfs([doc, ...existing]);
+      res.json({
+        ok: true,
+        pdf: doc,
+        pdfs: savedList,
+        persistentStoreConfigured: isPersistentConfigStoreAvailable(),
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to process PDF.',
+      });
+    }
+  });
+
+  app.post('/api/heart/pdfs/update', async (req, res) => {
+    const provided =
+      typeof req.body?.password === 'string'
+        ? req.body.password
+        : String(req.headers['x-admin-password'] || '');
+    if (!verifySettingsPassword(provided)) {
+      res.status(401).json({ ok: false, error: 'Admin password required.' });
+      return;
+    }
+
+    const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+    if (!id) {
+      res.status(400).json({ ok: false, error: 'PDF id is required.' });
+      return;
+    }
+
+    try {
+      const existing = await loadHeartPdfs();
+      const next = existing.map((item) => {
+        if (item.id !== id) return item;
+        return {
+          ...item,
+          title:
+            typeof req.body?.title === 'string' && req.body.title.trim()
+              ? req.body.title.trim().slice(0, 140)
+              : item.title,
+          language:
+            typeof req.body?.language === 'string' && req.body.language.trim()
+              ? req.body.language.trim().slice(0, 32)
+              : item.language,
+          enabled: typeof req.body?.enabled === 'boolean' ? req.body.enabled : item.enabled,
+          extractedText:
+            typeof req.body?.extractedText === 'string' && req.body.extractedText.trim()
+              ? req.body.extractedText.trim().slice(0, 60000)
+              : item.extractedText,
+          summary:
+            typeof req.body?.summary === 'string'
+              ? req.body.summary.trim().slice(0, 600)
+              : item.summary,
+        };
+      });
+      const savedList = await saveHeartPdfs(next);
+      res.json({ ok: true, pdfs: savedList });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update Heart PDF.',
+      });
+    }
+  });
+
+  app.post('/api/heart/pdfs/delete', async (req, res) => {
+    const provided =
+      typeof req.body?.password === 'string'
+        ? req.body.password
+        : String(req.headers['x-admin-password'] || '');
+    if (!verifySettingsPassword(provided)) {
+      res.status(401).json({ ok: false, error: 'Admin password required.' });
+      return;
+    }
+    const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+    try {
+      const existing = await loadHeartPdfs();
+      const savedList = await saveHeartPdfs(existing.filter((item) => item.id !== id));
+      res.json({ ok: true, pdfs: savedList });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to delete Heart PDF.',
+      });
+    }
   });
 
   app.post('/api/tts', async (req, res) => {

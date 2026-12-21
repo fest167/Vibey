@@ -1338,11 +1338,21 @@ export default function App() {
         onClose={() => setTreasuryOpen(false)}
         items={treasuryItems}
         language={language}
+        customTitle={siteConfig.texts[language].treasuryTitle}
+        customSubtitle={siteConfig.texts[language].treasurySubtitle}
         onListen={handleListenTreasuryItem}
         onRemove={handleRemoveTreasuryItem}
         onChangeCategory={handleChangeTreasuryCategory}
         onReciteDua={handleReciteComprehensiveDua}
         onBookmarkDua={handleToggleBookmarkDua}
+        onAskAboutPdf={(pdf) => {
+          setTreasuryOpen(false);
+          void sendMessage(
+            language === 'ml'
+              ? `"${pdf.title}" എന്ന ഡോക്യുമെന്റിന്റെ പ്രധാന ആശയം ചുരുക്കി പറയൂ.`
+              : `Please summarize the main points from "${pdf.title}".`
+          );
+        }}
       />
       <SettingsModal
         open={settingsOpen}
