@@ -1262,9 +1262,8 @@ export async function transcribeSpeechAudio(
   if (geminiAudioAi) {
     try {
       text = await transcribeWithGemini(audioBase64, mimeType, lang);
-      if (text) {
-        return { text, detectedLanguage: lang };
-      }
+      // Clear any earlier provider error (e.g. ElevenLabs quota_exceeded) once Gemini STT succeeded
+      return { text, detectedLanguage: lang };
     } catch (gemErr) {
       lastErr = gemErr;
       console.log('Gemini STT failed:', gemErr instanceof Error ? gemErr.message : String(gemErr));
@@ -2435,7 +2434,8 @@ export function createApiApp(): express.Express {
 
     try {
       const audio = await synthesizeSpeechAudio(rawText, lang, voice);
-      if (hardwareState.device && Date.now() - hardwareState.device.lastSeenAt < 30000) {
+      const hasWsRelay = Boolean((process.env.VIBEY_WS_PUBLIC_URL || '').trim());
+      if (!hasWsRelay && hardwareState.device && Date.now() - hardwareState.device.lastSeenAt < 30000) {
         void normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType)
           .then((norm) => {
             const pcm44k = resampleMonoPcm(norm.pcmBuffer, norm.sampleRate, 44100);
