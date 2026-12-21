@@ -109,7 +109,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       treasuryTitle: 'Heart',
       treasurySubtitle: 'Admin knowledge Heart — PDFs, duas & bookmarks',
       emptyHistory: UI_COPY.en.emptyHistory,
-      footerCredit: 'Designed by MISTER AJMI, FIZZ!, SHAAMS, SINAN',
+      footerCredit: 'Designed by Mr AJMI, FIZZ!, SHAAMS, SINAN',
       suggestionChips: SUGGESTION_CHIPS.en.map((c) => ({ ...c })),
     },
     ml: {
@@ -122,7 +122,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       treasuryTitle: 'Heart',
       treasurySubtitle: 'അഡ്മിൻ നോളജ് ഹാർട്ട് — PDF-കളും ദുആകളും കഥകളും',
       emptyHistory: UI_COPY.ml.emptyHistory,
-      footerCredit: 'Designed by MISTER AJMI, FIZZ!, SHAAMS, SINAN',
+      footerCredit: 'Designed by Mr AJMI, FIZZ!, SHAAMS, SINAN',
       suggestionChips: SUGGESTION_CHIPS.ml.map((c) => ({ ...c })),
     },
   },
@@ -137,7 +137,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     showFooterCredit: true,
   },
   assistant: {
-    customPersonaNote: '',
+    customPersonaNote: 'by PMSA WAFY COLLEGE KATTILANGADI',
   },
   updatedAt: 0,
 };
