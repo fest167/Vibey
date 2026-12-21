@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  AuthUserSession,
   ChatMessage,
   DailyReminder,
   Language,
@@ -24,10 +25,11 @@ import { MobileInterface } from './components/MobileInterface';
 import { LaptopInterface } from './components/LaptopInterface';
 import { SettingsModal } from './components/SettingsModal';
 import { TreasuryDrawer } from './components/TreasuryDrawer';
-import { StudyLibrary } from './components/StudyLibrary';
+import { AuthScreen } from './components/AuthScreen';
 import { getLocalPresetAnswer } from './utils/localPresetAnswers';
 import { buildVibeyTreasuryItems } from './data/vibeyKnowledge';
 import { DEFAULT_SITE_CONFIG, mergeSiteConfig } from './data/siteConfig';
+import { loadChatHistoryFromDrive, saveChatHistoryToDrive } from './utils/googleDriveHistory';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -62,6 +64,7 @@ interface SpeechRecognitionLike {
 const TREASURY_STORAGE_KEY = 'vibey_treasury_v1';
 const TREASURY_SEEDED_KEY = 'vibey_treasury_seeded_v1';
 const SITE_CONFIG_STORAGE_KEY = 'vibey_site_config_v1';
+const AUTH_SESSION_STORAGE_KEY = 'vibey_auth_session_v1';
 
 function applySiteDesignTokens(config: SiteConfig, lang: Language): void {
   if (typeof document === 'undefined') return;
@@ -151,6 +154,20 @@ export default function App() {
   const [dailyReminder, setDailyReminder] = useState<DailyReminder | null>(null);
   const [reminderLoading, setReminderLoading] = useState(false);
   const [reminderError, setReminderError] = useState<string | null>(null);
+
+  const [authSession, setAuthSession] = useState<AuthUserSession | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+      if (saved) return JSON.parse(saved) as AuthUserSession;
+    } catch {
+      // Ignore storage error
+    }
+    return null;
+  });
+  const [googleClientId, setGoogleClientId] = useState('');
+  const [driveSyncStatus, setDriveSyncStatus] = useState<string | null>(null);
+  const driveFileIdRef = useRef<string | null>(null);
+  const driveLoadedRef = useRef(false);
 
   const [treasuryOpen, setTreasuryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1161,41 +1178,201 @@ export default function App() {
     applySiteDesignTokens(siteConfig, language);
   }, [siteConfig, language]);
 
-  // Load published site design & texts from server on mount
+  // Load Google OAuth Client ID for client Gmail sign-in
+  useEffect(() => {
+    fetch('/api/auth/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { googleClientId?: string } | null) => {
+        if (data?.googleClientId) {
+          setGoogleClientId(data.googleClientId);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Load and subscribe in real time to Admin-published design & text edits
   useEffect(() => {
     let active = true;
-    fetch('/api/site-config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { config?: unknown; persistentStoreConfigured?: boolean } | null) => {
-        if (!active || !data?.config) return;
-        const merged = mergeSiteConfig(data.config);
-        setSiteConfig(merged);
-        if (typeof data.persistentStoreConfigured === 'boolean') {
-          setPersistentStoreConfigured(data.persistentStoreConfigured);
+    const applyIncomingConfig = (rawCfg: unknown, persistent?: boolean) => {
+      if (!active || !rawCfg) return;
+      const merged = mergeSiteConfig(rawCfg);
+      setSiteConfig((prev) => {
+        if (prev.updatedAt === merged.updatedAt && prev.updatedAt !== 0) {
+          return prev;
         }
         try {
           localStorage.setItem(SITE_CONFIG_STORAGE_KEY, JSON.stringify(merged));
         } catch {
           // Ignore storage error
         }
-        setBubbleText((prev) =>
-          prev === UI_COPY.en.welcomeGreeting || prev === UI_COPY.ml.welcomeGreeting
+        setBubbleText((curr) =>
+          curr === prev.texts[languageRef.current].welcomeGreeting ||
+          curr === UI_COPY.en.welcomeGreeting ||
+          curr === UI_COPY.ml.welcomeGreeting
             ? merged.texts[languageRef.current].welcomeGreeting
-            : prev
+            : curr
         );
+        return merged;
+      });
+      if (typeof persistent === 'boolean') {
+        setPersistentStoreConfigured(persistent);
+      }
+    };
+
+    fetch('/api/site-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { config?: unknown; persistentStoreConfigured?: boolean } | null) => {
+        if (data?.config) {
+          applyIncomingConfig(data.config, data.persistentStoreConfigured);
+        }
       })
       .catch(() => {});
+
+    let sse: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      try {
+        sse = new EventSource('/api/site-config/stream');
+        sse.addEventListener('site_config', (ev: MessageEvent) => {
+          try {
+            const parsed = JSON.parse(String(ev.data)) as {
+              config?: unknown;
+              persistentStoreConfigured?: boolean;
+            };
+            if (parsed.config) {
+              applyIncomingConfig(parsed.config, parsed.persistentStoreConfigured);
+            }
+          } catch {
+            // Ignore malformed SSE payload
+          }
+        });
+      } catch {
+        // Fallback polling below handles sync cleanly
+      }
+    }
+
+    const pollTimer = window.setInterval(() => {
+      fetch(`/api/site-config?since=${siteConfig.updatedAt}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then(
+          (
+            data: {
+              changed?: boolean;
+              config?: unknown;
+              persistentStoreConfigured?: boolean;
+            } | null
+          ) => {
+            if (data?.changed && data.config) {
+              applyIncomingConfig(data.config, data.persistentStoreConfigured);
+            }
+          }
+        )
+        .catch(() => {});
+    }, 2500);
+
+    return () => {
+      active = false;
+      sse?.close();
+      window.clearInterval(pollTimer);
+    };
+  }, [siteConfig.updatedAt]);
+
+  // Load & sync client chat history with user's Google Drive via Gmail OAuth
+  useEffect(() => {
+    if (!authSession || authSession.role !== 'client' || !authSession.googleAccessToken) {
+      driveLoadedRef.current = false;
+      driveFileIdRef.current = null;
+      setDriveSyncStatus(null);
+      return;
+    }
+
+    let active = true;
+    setDriveSyncStatus('Loading Drive...');
+    loadChatHistoryFromDrive(authSession.googleAccessToken)
+      .then(({ fileId, messages: driveMessages }) => {
+        if (!active) return;
+        driveFileIdRef.current = fileId;
+        driveLoadedRef.current = true;
+        if (driveMessages.length > 0) {
+          setMessages(driveMessages);
+        }
+        setDriveSyncStatus('Drive Synced');
+      })
+      .catch(() => {
+        if (!active) return;
+        driveLoadedRef.current = true;
+        setDriveSyncStatus('Drive Ready');
+      });
+
     return () => {
       active = false;
     };
+  }, [authSession]);
+
+  useEffect(() => {
+    if (
+      !authSession ||
+      authSession.role !== 'client' ||
+      !authSession.googleAccessToken ||
+      !driveLoadedRef.current
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setDriveSyncStatus('Saving to Drive...');
+      saveChatHistoryToDrive(
+        authSession.googleAccessToken!,
+        messages,
+        driveFileIdRef.current
+      )
+        .then((fileId) => {
+          driveFileIdRef.current = fileId;
+          setDriveSyncStatus('Drive Synced');
+        })
+        .catch(() => {
+          setDriveSyncStatus('Drive Retry Needed');
+        });
+    }, 900);
+
+    return () => window.clearTimeout(timer);
+  }, [messages, authSession]);
+
+  const handleAuthenticated = useCallback((session: AuthUserSession) => {
+    setAuthSession(session);
+    try {
+      sessionStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const handleSignOut = useCallback(() => {
+    speechCleanupRef.current?.();
+    cancelSpeech();
+    setTreasuryOpen(false);
+    setSettingsOpen(false);
+    setMessages([]);
+    setAuthSession(null);
+    driveFileIdRef.current = null;
+    driveLoadedRef.current = false;
+    setDriveSyncStatus(null);
+    try {
+      sessionStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
   }, []);
 
   const handleSaveSiteConfig = useCallback(
-    async (nextConfig: SiteConfig, password: string) => {
+    async (nextConfig: SiteConfig, creds: { adminId: string; password: string }) => {
       const res = await fetch('/api/site-config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password, config: nextConfig }),
+        body: JSON.stringify({
+          adminId: creds.adminId,
+          password: creds.password,
+          config: nextConfig,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -1227,11 +1404,14 @@ export default function App() {
   );
 
   const handleResetSiteConfig = useCallback(
-    async (password: string) => {
+    async (creds: { adminId: string; password: string }) => {
       const res = await fetch('/api/site-config/reset', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({
+          adminId: creds.adminId,
+          password: creds.password,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -1256,6 +1436,12 @@ export default function App() {
     [language, messages.length]
   );
 
+  const isAdmin = authSession?.role === 'admin';
+  const adminCredentials =
+    isAdmin && authSession?.adminId && authSession?.adminPassword
+      ? { adminId: authSession.adminId, password: authSession.adminPassword }
+      : null;
+
   const visibleMessages = useMemo(
     () => messages.filter((m) => m.language === language),
     [messages, language]
@@ -1265,6 +1451,18 @@ export default function App() {
     () => treasuryItems.filter((item) => item.language === language).length,
     [treasuryItems, language]
   );
+
+  if (!authSession) {
+    return (
+      <AuthScreen
+        language={language}
+        onChangeLanguage={handleChangeLanguage}
+        siteConfig={siteConfig}
+        googleClientId={googleClientId}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
 
   const sharedProps = {
     language,
@@ -1307,63 +1505,72 @@ export default function App() {
     isReminderBookmarked,
     onToggleReminderBookmark: toggleReminderBookmark,
     treasuryCount: visibleTreasuryCount,
-    onOpenTreasury: () => setTreasuryOpen(true),
+    onOpenTreasury: () => {
+      if (isAdmin) setTreasuryOpen(true);
+    },
     siteConfig,
-    onOpenSettings: () => setSettingsOpen(true),
+    onOpenSettings: () => {
+      if (isAdmin) setSettingsOpen(true);
+    },
+    isAdmin,
+    userName: authSession.name,
+    userEmail: authSession.email,
+    driveSyncStatus,
+    onSignOut: handleSignOut,
   };
 
   return (
     <div
-      className="vibey-bg min-h-[100dvh] w-full"
+      className="vibey-bg h-[100dvh] w-full overflow-hidden"
       style={{ color: 'var(--vibey-text-primary)' }}
     >
       <MobileInterface {...sharedProps} />
       <LaptopInterface {...sharedProps} />
-      {siteConfig.design.showStudyLibrary && (
-        <StudyLibrary
-          language={language}
-          onSpeak={(text, lang) => speakAndAnimate(text, lang, 'reading', false)}
-        />
-      )}
       {siteConfig.design.showFooterCredit && siteConfig.texts[language].footerCredit && (
         <span
-          className="fixed bottom-1 right-5 z-30 text-[11px] font-medium pointer-events-none select-none opacity-80"
+          className="fixed bottom-1 right-5 z-30 text-[11px] font-medium pointer-events-none select-none opacity-80 hidden lg:inline"
           style={{ color: 'var(--vibey-text-secondary)' }}
         >
           {siteConfig.texts[language].footerCredit}
         </span>
       )}
-      <TreasuryDrawer
-        open={treasuryOpen}
-        onClose={() => setTreasuryOpen(false)}
-        items={treasuryItems}
-        language={language}
-        customTitle={siteConfig.texts[language].treasuryTitle}
-        customSubtitle={siteConfig.texts[language].treasurySubtitle}
-        onListen={handleListenTreasuryItem}
-        onRemove={handleRemoveTreasuryItem}
-        onChangeCategory={handleChangeTreasuryCategory}
-        onReciteDua={handleReciteComprehensiveDua}
-        onBookmarkDua={handleToggleBookmarkDua}
-        onAskAboutPdf={(pdf) => {
-          setTreasuryOpen(false);
-          void sendMessage(
-            language === 'ml'
-              ? `"${pdf.title}" എന്ന ഡോക്യുമെന്റിന്റെ പ്രധാന ആശയം ചുരുക്കി പറയൂ.`
-              : `Please summarize the main points from "${pdf.title}".`
-          );
-        }}
-      />
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        language={language}
-        siteConfig={siteConfig}
-        persistentStoreConfigured={persistentStoreConfigured}
-        onSaveSiteConfig={handleSaveSiteConfig}
-        onResetSiteConfig={handleResetSiteConfig}
-        onPreviewConfig={(draft) => applySiteDesignTokens(draft, language)}
-      />
+      {isAdmin && (
+        <>
+          <TreasuryDrawer
+            open={treasuryOpen}
+            onClose={() => setTreasuryOpen(false)}
+            items={treasuryItems}
+            language={language}
+            customTitle={siteConfig.texts[language].treasuryTitle}
+            customSubtitle={siteConfig.texts[language].treasurySubtitle}
+            adminCredentials={adminCredentials}
+            onListen={handleListenTreasuryItem}
+            onRemove={handleRemoveTreasuryItem}
+            onChangeCategory={handleChangeTreasuryCategory}
+            onReciteDua={handleReciteComprehensiveDua}
+            onBookmarkDua={handleToggleBookmarkDua}
+            onAskAboutPdf={(pdf) => {
+              setTreasuryOpen(false);
+              void sendMessage(
+                language === 'ml'
+                  ? `"${pdf.title}" എന്ന ഡോക്യുമെന്റിന്റെ പ്രധാന ആശയം ചുരുക്കി പറയൂ.`
+                  : `Please summarize the main points from "${pdf.title}".`
+              );
+            }}
+          />
+          <SettingsModal
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            language={language}
+            siteConfig={siteConfig}
+            persistentStoreConfigured={persistentStoreConfigured}
+            adminCredentials={adminCredentials}
+            onSaveSiteConfig={handleSaveSiteConfig}
+            onResetSiteConfig={handleResetSiteConfig}
+            onPreviewConfig={(draft) => applySiteDesignTokens(draft, language)}
+          />
+        </>
+      )}
     </div>
   );
 }

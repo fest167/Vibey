@@ -27,6 +27,7 @@ interface TreasuryDrawerProps {
   language: Language;
   customTitle?: string;
   customSubtitle?: string;
+  adminCredentials?: { adminId: string; password: string } | null;
   onListen: (item: TreasuryItem) => void;
   onRemove: (id: string) => void;
   onChangeCategory: (id: string, category: TreasuryCategory) => void;
@@ -66,6 +67,7 @@ export function TreasuryDrawer({
   language,
   customTitle,
   customSubtitle,
+  adminCredentials,
   onListen,
   onRemove,
   onChangeCategory,
@@ -73,15 +75,13 @@ export function TreasuryDrawer({
   onBookmarkDua,
   onAskAboutPdf,
 }: TreasuryDrawerProps) {
-  const [unlockedPassword, setUnlockedPassword] = useState<string>(() => {
-    try {
-      return typeof window !== 'undefined' ? sessionStorage.getItem(ADMIN_PW_KEY) || '' : '';
-    } catch {
-      return '';
-    }
-  });
-  const isUnlocked = Boolean(unlockedPassword);
+  const [unlockedAuth, setUnlockedAuth] = useState<{ adminId: string; password: string } | null>(
+    () => adminCredentials ?? null
+  );
+  const effectiveAuth = adminCredentials || unlockedAuth;
+  const isUnlocked = Boolean(effectiveAuth?.adminId && effectiveAuth?.password);
 
+  const [adminIdInput, setAdminIdInput] = useState('admindeskvibey');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -107,27 +107,20 @@ export function TreasuryDrawer({
   const drawerTitle = customTitle || copy.treasuryTitle;
   const drawerSubtitle = customSubtitle || copy.treasurySubtitle;
 
-  // Sync unlock state whenever drawer opens
   useEffect(() => {
     if (!open) return;
     setAuthError(null);
     setPdfStatus(null);
-    try {
-      const saved = sessionStorage.getItem(ADMIN_PW_KEY) || '';
-      setUnlockedPassword(saved);
-    } catch {
-      // Ignore storage error
-    }
   }, [open]);
 
-  const fetchPdfs = useCallback(async (pw: string) => {
-    if (!pw) return;
+  const fetchPdfs = useCallback(async (auth: { adminId: string; password: string }) => {
+    if (!auth?.adminId || !auth?.password) return;
     setLoadingPdfs(true);
     try {
       const res = await fetch('/api/heart/pdfs/list', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: pw }),
+        body: JSON.stringify(auth),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -135,12 +128,7 @@ export function TreasuryDrawer({
         error?: string;
       };
       if (res.status === 401) {
-        try {
-          sessionStorage.removeItem(ADMIN_PW_KEY);
-        } catch {
-          // Ignore
-        }
-        setUnlockedPassword('');
+        setUnlockedAuth(null);
         return;
       }
       if (res.ok && Array.isArray(data.pdfs)) {
@@ -154,10 +142,10 @@ export function TreasuryDrawer({
   }, []);
 
   useEffect(() => {
-    if (open && unlockedPassword) {
-      void fetchPdfs(unlockedPassword);
+    if (open && effectiveAuth) {
+      void fetchPdfs(effectiveAuth);
     }
-  }, [open, unlockedPassword, fetchPdfs]);
+  }, [open, effectiveAuth, fetchPdfs]);
 
   const langItems = useMemo(
     () => items.filter((item) => item.language === language),
@@ -197,19 +185,14 @@ export function TreasuryDrawer({
       const res = await fetch('/api/settings/verify-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: passwordInput }),
+        body: JSON.stringify({ adminId: adminIdInput.trim(), password: passwordInput }),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
-        setAuthError(isMl ? 'തെറ്റായ അഡ്മിൻ പാസ്‌വേഡ്.' : data.error || 'Incorrect admin password.');
+        setAuthError(isMl ? 'തെറ്റായ അഡ്മിൻ വിവരങ്ങൾ.' : data.error || 'Invalid Admin ID or Password.');
         return;
       }
-      try {
-        sessionStorage.setItem(ADMIN_PW_KEY, passwordInput);
-      } catch {
-        // Ignore storage error
-      }
-      setUnlockedPassword(passwordInput);
+      setUnlockedAuth({ adminId: adminIdInput.trim(), password: passwordInput });
       setPasswordInput('');
     } catch {
       setAuthError(isMl ? 'പരിശോധിക്കാൻ കഴിഞ്ഞില്ല.' : 'Could not verify admin password.');
@@ -219,12 +202,7 @@ export function TreasuryDrawer({
   };
 
   const handleLock = () => {
-    try {
-      sessionStorage.removeItem(ADMIN_PW_KEY);
-    } catch {
-      // Ignore
-    }
-    setUnlockedPassword('');
+    setUnlockedAuth(null);
     setPdfs([]);
     setPasswordInput('');
   };
@@ -251,7 +229,7 @@ export function TreasuryDrawer({
 
   const handleUploadPdf = async (e: FormEvent) => {
     e.preventDefault();
-    if ((!selectedFile && !manualPdfText.trim()) || uploadingPdf) return;
+    if (!effectiveAuth || (!selectedFile && !manualPdfText.trim()) || uploadingPdf) return;
     setUploadingPdf(true);
     setPdfStatus(null);
     try {
@@ -259,7 +237,8 @@ export function TreasuryDrawer({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          password: unlockedPassword,
+          adminId: effectiveAuth.adminId,
+          password: effectiveAuth.password,
           title: pdfTitle.trim() || selectedFile?.name.replace(/\.pdf$/i, '') || 'Heart Document',
           fileName: selectedFile?.name || 'notes.pdf',
           language: pdfLang,
@@ -295,12 +274,14 @@ export function TreasuryDrawer({
   };
 
   const handleTogglePdf = async (doc: HeartPdfDocument) => {
+    if (!effectiveAuth) return;
     try {
       const res = await fetch('/api/heart/pdfs/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          password: unlockedPassword,
+          adminId: effectiveAuth.adminId,
+          password: effectiveAuth.password,
           id: doc.id,
           enabled: !doc.enabled,
         }),
@@ -316,11 +297,16 @@ export function TreasuryDrawer({
   };
 
   const handleDeletePdf = async (id: string) => {
+    if (!effectiveAuth) return;
     try {
       const res = await fetch('/api/heart/pdfs/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: unlockedPassword, id }),
+        body: JSON.stringify({
+          adminId: effectiveAuth.adminId,
+          password: effectiveAuth.password,
+          id,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -418,6 +404,13 @@ export function TreasuryDrawer({
             </p>
 
             <div className="w-full max-w-xs mt-5 space-y-3">
+              <input
+                type="text"
+                value={adminIdInput}
+                onChange={(e) => setAdminIdInput(e.target.value)}
+                placeholder="Admin ID"
+                className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#e2c6ab] text-sm font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-rose-300"
+              />
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}

@@ -88,8 +88,17 @@ export interface SiteDesignConfig {
   avatarStyle: SiteAvatarStyle;
   showHeroBadge: boolean;
   showDailyReminder: boolean;
-  showStudyLibrary: boolean;
   showFooterCredit: boolean;
+}
+
+export interface AuthUserSession {
+  role: 'client' | 'admin';
+  name: string;
+  email?: string;
+  picture?: string;
+  googleAccessToken?: string;
+  adminId?: string;
+  adminPassword?: string;
 }
 
 export interface SiteSuggestionChip {

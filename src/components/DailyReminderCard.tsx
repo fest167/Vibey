@@ -11,7 +11,7 @@ interface DailyReminderCardProps {
   isBookmarked: boolean;
   onRefresh: () => void;
   onListen: (text: string, lang: Language) => void;
-  onToggleBookmark: () => void;
+  onToggleBookmark?: () => void;
 }
 
 export function DailyReminderCard({
@@ -54,19 +54,21 @@ export function DailyReminderCard({
               >
                 <Volume2 className="w-4 h-4" />
               </button>
-              <button
-                type="button"
-                onClick={onToggleBookmark}
-                aria-label={isBookmarked ? copy.savedBookmark : copy.saveBookmark}
-                title={isBookmarked ? copy.savedBookmark : copy.saveBookmark}
-                className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
-                  isBookmarked
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'text-[#855c42] hover:bg-amber-50 hover:text-[#5c3a24]'
-                }`}
-              >
-                <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-amber-500 text-amber-600' : ''}`} />
-              </button>
+              {onToggleBookmark && (
+                <button
+                  type="button"
+                  onClick={onToggleBookmark}
+                  aria-label={isBookmarked ? copy.savedBookmark : copy.saveBookmark}
+                  title={isBookmarked ? copy.savedBookmark : copy.saveBookmark}
+                  className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+                    isBookmarked
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'text-[#855c42] hover:bg-amber-50 hover:text-[#5c3a24]'
+                  }`}
+                >
+                  <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-amber-500 text-amber-600' : ''}`} />
+                </button>
+              )}
             </>
           )}
           <button

@@ -134,7 +134,6 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     avatarStyle: '3d',
     showHeroBadge: true,
     showDailyReminder: true,
-    showStudyLibrary: true,
     showFooterCredit: true,
   },
   assistant: {
@@ -263,10 +262,6 @@ export function mergeSiteConfig(raw: unknown): SiteConfig {
         typeof rawDesign.showDailyReminder === 'boolean'
           ? rawDesign.showDailyReminder
           : DEFAULT_SITE_CONFIG.design.showDailyReminder,
-      showStudyLibrary:
-        typeof rawDesign.showStudyLibrary === 'boolean'
-          ? rawDesign.showStudyLibrary
-          : DEFAULT_SITE_CONFIG.design.showStudyLibrary,
       showFooterCredit:
         typeof rawDesign.showFooterCredit === 'boolean'
           ? rawDesign.showFooterCredit

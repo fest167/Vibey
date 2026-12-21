@@ -157,7 +157,7 @@ export function VibeyStage({
       )}
       {/* Floating Speech / Transcript / Thinking Bubble */}
       <div
-        className={`relative z-20 w-full flex justify-center transition-all duration-200 ${compact ? 'min-h-[52px] sm:min-h-[68px] mb-1.5 sm:mb-2 px-2 sm:px-3' : 'min-h-[68px] xl:min-h-[84px] mb-2 xl:mb-3 px-4 xl:px-6'
+        className={`relative z-20 w-full flex justify-center transition-all duration-200 ${compact ? 'min-h-[44px] sm:min-h-[58px] mb-1 sm:mb-1.5 px-2 sm:px-3' : 'min-h-[60px] xl:min-h-[76px] mb-1.5 xl:mb-2.5 px-4 xl:px-6'
           }`}
       >
         {isListening ? (
@@ -308,8 +308,8 @@ export function VibeyStage({
         {use3D ? (
           <div
             className={`relative z-10 ${compact
-                ? 'h-[clamp(180px,35dvh,320px)] w-[clamp(180px,35dvh,320px)] md:h-[clamp(235px,38dvh,365px)] md:w-[clamp(235px,38dvh,365px)] max-w-[86vw]'
-                : 'h-[clamp(250px,41dvh,400px)] w-[clamp(250px,41dvh,400px)] max-w-full'
+                ? 'h-[clamp(140px,28dvh,270px)] w-[clamp(140px,28dvh,270px)] md:h-[clamp(190px,33dvh,315px)] md:w-[clamp(190px,33dvh,315px)] max-w-[82vw]'
+                : 'h-[clamp(195px,36dvh,345px)] w-[clamp(195px,36dvh,345px)] max-w-full'
               }`}
           >
             <Vibey3D

@@ -36,11 +36,15 @@ interface SettingsModalProps {
   language: Language;
   siteConfig: SiteConfig;
   persistentStoreConfigured: boolean;
-  onSaveSiteConfig: (nextConfig: SiteConfig, password: string) => Promise<{
+  adminCredentials?: { adminId: string; password: string } | null;
+  onSaveSiteConfig: (
+    nextConfig: SiteConfig,
+    creds: { adminId: string; password: string }
+  ) => Promise<{
     config: SiteConfig;
     persistentStoreConfigured: boolean;
   }>;
-  onResetSiteConfig: (password: string) => Promise<SiteConfig>;
+  onResetSiteConfig: (creds: { adminId: string; password: string }) => Promise<SiteConfig>;
   onPreviewConfig: (draftConfig: SiteConfig) => void;
 }
 
@@ -65,20 +69,19 @@ export function SettingsModal({
   language,
   siteConfig,
   persistentStoreConfigured,
+  adminCredentials,
   onSaveSiteConfig,
   onResetSiteConfig,
   onPreviewConfig,
 }: SettingsModalProps) {
   const isMl = language === 'ml';
-  const [unlockedPassword, setUnlockedPassword] = useState<string>(() => {
-    try {
-      return typeof window !== 'undefined' ? sessionStorage.getItem(SETTINGS_UNLOCK_KEY) || '' : '';
-    } catch {
-      return '';
-    }
-  });
-  const isUnlocked = Boolean(unlockedPassword);
+  const [unlockedAuth, setUnlockedAuth] = useState<{ adminId: string; password: string } | null>(
+    () => adminCredentials ?? null
+  );
+  const effectiveAuth = adminCredentials || unlockedAuth;
+  const isUnlocked = Boolean(effectiveAuth?.adminId && effectiveAuth?.password);
 
+  const [adminIdInput, setAdminIdInput] = useState('admindeskvibey');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [verifyingPassword, setVerifyingPassword] = useState(false);
@@ -126,21 +129,16 @@ export function SettingsModal({
       const res = await fetch('/api/settings/verify-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: passwordInput }),
+        body: JSON.stringify({ adminId: adminIdInput.trim(), password: passwordInput }),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         setPasswordError(
-          isMl ? 'പാസ്‌വേഡ് തെറ്റാണ്. വീണ്ടും ശ്രമിക്കൂ.' : data.error || 'Incorrect admin password.'
+          isMl ? 'ഐഡി അല്ലെങ്കിൽ പാസ്‌വേഡ് തെറ്റാണ്.' : data.error || 'Invalid Admin ID or Password.'
         );
         return;
       }
-      try {
-        sessionStorage.setItem(SETTINGS_UNLOCK_KEY, passwordInput);
-      } catch {
-        // Ignore storage error
-      }
-      setUnlockedPassword(passwordInput);
+      setUnlockedAuth({ adminId: adminIdInput.trim(), password: passwordInput });
       setPasswordInput('');
     } catch {
       setPasswordError(isMl ? 'പരിശോധിക്കാൻ കഴിഞ്ഞില്ല.' : 'Could not verify password.');
@@ -155,7 +153,7 @@ export function SettingsModal({
     } catch {
       // Ignore
     }
-    setUnlockedPassword('');
+    setUnlockedAuth(null);
     setPasswordInput('');
     setPasswordError(null);
     onPreviewConfig(siteConfig);
@@ -213,20 +211,21 @@ export function SettingsModal({
   };
 
   const handleSave = async () => {
+    if (!effectiveAuth) return;
     setSaving(true);
     setStatusMessage(null);
     try {
-      const result = await onSaveSiteConfig(draft, unlockedPassword);
+      const result = await onSaveSiteConfig(draft, effectiveAuth);
       setDraft(result.config);
       setStatusMessage({
         ok: true,
         text: result.persistentStoreConfigured
-          ? 'Saved & published for all visitors!'
-          : 'Saved on active server & browser. For permanent Vercel DB persistence across cold starts, set KV_REST_API_URL + KV_REST_API_TOKEN or copy JSON into data/siteConfig.json.',
+          ? 'Saved & published live to all connected clients!'
+          : 'Saved on active server! For permanent persistence across Vercel serverless cold starts, set KV_REST_API_URL + KV_REST_API_TOKEN.',
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to save changes.';
-      if (msg.toLowerCase().includes('password')) {
+      if (msg.toLowerCase().includes('password') || msg.toLowerCase().includes('admin')) {
         handleLock();
       }
       setStatusMessage({ ok: false, text: msg });
@@ -236,10 +235,11 @@ export function SettingsModal({
   };
 
   const handleReset = async () => {
+    if (!effectiveAuth) return;
     setSaving(true);
     setStatusMessage(null);
     try {
-      const resetCfg = await onResetSiteConfig(unlockedPassword);
+      const resetCfg = await onResetSiteConfig(effectiveAuth);
       setDraft(resetCfg);
       setStatusMessage({ ok: true, text: 'Restored default Islamic AI design & texts.' });
     } catch (err) {
@@ -348,6 +348,13 @@ export function SettingsModal({
             </p>
 
             <div className="w-full max-w-xs mt-5 space-y-3">
+              <input
+                type="text"
+                value={adminIdInput}
+                onChange={(e) => setAdminIdInput(e.target.value)}
+                placeholder="Admin ID"
+                className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#e2c6ab] text-sm font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -631,7 +638,6 @@ export function SettingsModal({
                         [
                           ['showHeroBadge', 'Show Islamic AI Badge above Vibey'],
                           ['showDailyReminder', 'Show Daily Islamic Reminder Card'],
-                          ['showStudyLibrary', 'Show Islamic Study Library Button'],
                           ['showFooterCredit', 'Show Footer Credits'],
                         ] as const
                       ).map(([field, label]) => (

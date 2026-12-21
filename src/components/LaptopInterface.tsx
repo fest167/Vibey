@@ -3,6 +3,7 @@ import {
   Bookmark,
   Heart,
   Lock,
+  LogOut,
   Mic,
   MicOff,
   Send,
@@ -61,6 +62,11 @@ interface LaptopInterfaceProps {
   onOpenTreasury: () => void;
   siteConfig: SiteConfig;
   onOpenSettings: () => void;
+  isAdmin: boolean;
+  userName: string;
+  userEmail?: string;
+  driveSyncStatus?: string | null;
+  onSignOut: () => void;
 }
 
 export function LaptopInterface({
@@ -100,6 +106,11 @@ export function LaptopInterface({
   onOpenTreasury,
   siteConfig,
   onOpenSettings,
+  isAdmin,
+  userName,
+  userEmail,
+  driveSyncStatus,
+  onSignOut,
 }: LaptopInterfaceProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const copy = UI_COPY[language];
@@ -194,46 +205,60 @@ export function LaptopInterface({
           </button>
         </div>
 
-        {/* Right Primary Actions: Admin Studio + Admin-Only Heart + Clear Chat */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title={isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് എഡിറ്റർ' : 'Admin Design & Text Studio'}
-            className="px-3.5 py-2 rounded-full border text-xs font-extrabold flex items-center gap-1.5 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer bg-white/85 hover:bg-white border-[#e6ccb3] text-[#613f29] shadow-xs"
-          >
-            <Settings className="w-3.5 h-3.5 text-amber-600" />
-            <span>{isMl ? 'അഡ്മിൻ' : 'Admin'}</span>
-          </button>
+        {/* Right Primary Actions: Admin-Only (Admin + Heart) + Clear Chat + Sign Out */}
+        <div className="flex items-center gap-2 shrink-0">
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                title={isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് എഡിറ്റർ' : 'Admin Design & Text Studio'}
+                className="px-3.5 py-2 rounded-full border text-xs font-extrabold flex items-center gap-1.5 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer bg-white/85 hover:bg-white border-[#e6ccb3] text-[#613f29] shadow-xs"
+              >
+                <Settings className="w-3.5 h-3.5 text-amber-600" />
+                <span>{isMl ? 'അഡ്മിൻ' : 'Admin'}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={onOpenTreasury}
-            title={isMl ? 'അഡ്മിൻ ഹാർട്ട് (PDF നോളജ് & ദുആ)' : 'Admin Heart (PDF Knowledge & Bookmarks)'}
-            className="px-4 py-2 rounded-full bg-rose-50/95 hover:bg-rose-100 border border-rose-200/90 text-xs font-extrabold text-rose-800 flex items-center gap-1.5 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
-          >
-            <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-400" />
-            <span>{texts.treasuryTitle}</span>
-            <Lock className="w-3 h-3 text-rose-400" />
-            {treasuryCount > 0 && (
-              <span className="tabular-nums text-rose-600">· {treasuryCount}</span>
-            )}
-          </button>
+              <button
+                type="button"
+                onClick={onOpenTreasury}
+                title={isMl ? 'അഡ്മിൻ ഹാർട്ട് (PDF നോളജ് & ദുആ)' : 'Admin Heart (PDF Knowledge & Bookmarks)'}
+                className="px-3.5 py-2 rounded-full bg-rose-50/95 hover:bg-rose-100 border border-rose-200/90 text-xs font-extrabold text-rose-800 flex items-center gap-1.5 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+              >
+                <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-400" />
+                <span>{texts.treasuryTitle}</span>
+                <Lock className="w-3 h-3 text-rose-400" />
+                {treasuryCount > 0 && (
+                  <span className="tabular-nums text-rose-600">· {treasuryCount}</span>
+                )}
+              </button>
+            </>
+          )}
 
           <button
             type="button"
             onClick={onClearChat}
             disabled={messages.length === 0}
-            className="px-3.5 py-2 rounded-full bg-white/80 hover:bg-rose-50 border border-[#e6ccb3] text-xs font-extrabold text-[#7a5035] hover:text-rose-700 flex items-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3 py-2 rounded-full bg-white/80 hover:bg-rose-50 border border-[#e6ccb3] text-xs font-extrabold text-[#7a5035] hover:text-rose-700 flex items-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>{copy.clearChat}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={onSignOut}
+            title={userEmail || userName}
+            className="px-3 py-2 rounded-full bg-white/80 hover:bg-amber-50 border border-[#e6ccb3] text-xs font-extrabold text-[#613f29] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="max-w-[96px] truncate">{isAdmin ? 'Sign out' : userName.split(' ')[0]}</span>
+          </button>
         </div>
       </header>
 
-      {/* Two-Column Laptop Companion Studio */}
-      <div className="flex-1 min-h-0 max-w-7xl w-full mx-auto grid grid-cols-12 gap-5 xl:gap-7 px-5 xl:px-8 py-4 xl:py-5">
+      {/* Proportional Two-Column Non-Scrollable Studio */}
+      <div className="flex-1 min-h-0 max-w-7xl w-full mx-auto grid grid-cols-12 gap-5 xl:gap-7 px-5 xl:px-8 py-3.5 xl:py-5 overflow-hidden">
         {/* Left 7 Cols: Cute Interactive Vibey Hero Stage + Mic & Text Dock */}
         <section className="vibey-card-surface relative overflow-hidden col-span-7 flex flex-col justify-between backdrop-blur-md border p-4 xl:p-6 shadow-[0_18px_46px_rgba(217,119,6,0.09)] min-h-0">
           <Sparkles
@@ -251,8 +276,8 @@ export function LaptopInterface({
               talkPulse={talkPulse}
               isMuted={isMuted}
               missingMlVoiceNote={missingMlVoiceNote}
-              canBookmark={Boolean(activeMessageId)}
-              isBookmarked={activeMessageId ? isMessageBookmarked(activeMessageId) : false}
+              canBookmark={isAdmin && Boolean(activeMessageId)}
+              isBookmarked={isAdmin && activeMessageId ? isMessageBookmarked(activeMessageId) : false}
               avatarStyle={design.avatarStyle}
               heroBadge={design.showHeroBadge ? texts.heroBadge : null}
               brandName={texts.brandName}
@@ -348,31 +373,40 @@ export function LaptopInterface({
         </section>
 
         {/* Right 5 Cols: Daily Reminder + Live Conversation Log */}
-        <aside className="col-span-5 flex flex-col gap-3.5 xl:gap-4 min-h-0 overflow-y-auto vibey-scroll pr-0.5">
+        <aside className="col-span-5 flex flex-col gap-3.5 xl:gap-4 min-h-0 overflow-hidden">
           {design.showDailyReminder && (
-            <DailyReminderCard
-              reminder={dailyReminder}
-              loading={reminderLoading}
-              error={reminderError}
-              language={language}
-              customTitle={texts.dailyReminderTitle}
-              isBookmarked={isReminderBookmarked}
-              onRefresh={onRefreshReminder}
-              onListen={onListenReminder}
-              onToggleBookmark={onToggleReminderBookmark}
-            />
+            <div className="shrink-0">
+              <DailyReminderCard
+                reminder={dailyReminder}
+                loading={reminderLoading}
+                error={reminderError}
+                language={language}
+                customTitle={texts.dailyReminderTitle}
+                isBookmarked={isAdmin ? isReminderBookmarked : false}
+                onRefresh={onRefreshReminder}
+                onListen={onListenReminder}
+                onToggleBookmark={isAdmin ? onToggleReminderBookmark : undefined}
+              />
+            </div>
           )}
 
-          <section className="vibey-card-surface flex-1 min-h-[210px] flex flex-col backdrop-blur-md border shadow-[0_8px_24px_rgba(92,58,36,0.05)] overflow-hidden">
-            <div className="shrink-0 px-5 py-3.5 border-b border-[#f0dcc9] flex items-center justify-between">
-              <h2
-                className="text-sm font-extrabold"
-                style={{ color: 'var(--vibey-text-primary)' }}
-              >
-                {copy.historyTitle}
-              </h2>
+          <section className="vibey-card-surface flex-1 min-h-0 flex flex-col backdrop-blur-md border shadow-[0_8px_24px_rgba(92,58,36,0.05)] overflow-hidden">
+            <div className="shrink-0 px-5 py-3 border-b border-[#f0dcc9] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2
+                  className="text-sm font-extrabold truncate"
+                  style={{ color: 'var(--vibey-text-primary)' }}
+                >
+                  {copy.historyTitle}
+                </h2>
+                {driveSyncStatus && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 whitespace-nowrap">
+                    {driveSyncStatus}
+                  </span>
+                )}
+              </div>
               <span
-                className="text-xs font-semibold tabular-nums"
+                className="text-xs font-semibold tabular-nums shrink-0"
                 style={{ color: 'var(--vibey-text-secondary)' }}
               >
                 {messages.length} {messages.length === 1 ? copy.messageSingular : copy.messagePlural}
@@ -415,17 +449,19 @@ export function LaptopInterface({
                               <Volume2 className="w-3.5 h-3.5" />
                               <span>{copy.replay}</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onToggleMessageBookmark(msg)}
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#855c42] hover:text-[#4b2e1b] cursor-pointer"
-                            >
-                              <Bookmark
-                                className={`w-3.5 h-3.5 ${bookmarked ? 'fill-amber-500 text-amber-600' : ''
-                                  }`}
-                              />
-                              <span>{bookmarked ? copy.savedBookmark : copy.saveBookmark}</span>
-                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleMessageBookmark(msg)}
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#855c42] hover:text-[#4b2e1b] cursor-pointer"
+                              >
+                                <Bookmark
+                                  className={`w-3.5 h-3.5 ${bookmarked ? 'fill-amber-500 text-amber-600' : ''
+                                    }`}
+                                />
+                                <span>{bookmarked ? copy.savedBookmark : copy.saveBookmark}</span>
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>

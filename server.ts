@@ -181,7 +181,24 @@ const HEART_PDFS_KEY = 'vibey_heart_pdfs_v1';
 const LOCAL_SITE_CONFIG_PATH = path.resolve(__dirname, 'data', 'siteConfig.json');
 const LOCAL_HEART_PDFS_PATH = path.resolve(__dirname, 'data', 'heartPdfs.json');
 let memorySiteConfig: SiteConfig | null = null;
+let memorySiteConfigLoadedAt = 0;
 let memoryHeartPdfs: HeartPdfDocument[] | null = null;
+let memoryHeartPdfsLoadedAt = 0;
+const siteConfigSseClients = new Set<express.Response>();
+
+function broadcastSiteConfig(config: SiteConfig): void {
+  const payload = `event: site_config\ndata: ${JSON.stringify({
+    config,
+    persistentStoreConfigured: isPersistentConfigStoreAvailable(),
+  })}\n\n`;
+  for (const client of siteConfigSseClients) {
+    try {
+      client.write(payload);
+    } catch {
+      siteConfigSseClients.delete(client);
+    }
+  }
+}
 
 function getKvRestCredentials(): { url: string; token: string } | null {
   const url = (
@@ -203,12 +220,16 @@ function isPersistentConfigStoreAvailable(): boolean {
   return Boolean(getKvRestCredentials()) || !process.env.VERCEL;
 }
 
-async function loadSiteConfig(): Promise<SiteConfig> {
-  if (memorySiteConfig) {
+async function loadSiteConfig(forceFresh = false): Promise<SiteConfig> {
+  const kv = getKvRestCredentials();
+  const cacheFresh =
+    !forceFresh &&
+    memorySiteConfig &&
+    (!kv || Date.now() - memorySiteConfigLoadedAt < 1000);
+  if (cacheFresh && memorySiteConfig) {
     return memorySiteConfig;
   }
 
-  const kv = getKvRestCredentials();
   if (kv) {
     try {
       const res = await fetch(`${kv.url}/get/${SITE_CONFIG_KEY}`, {
@@ -218,6 +239,7 @@ async function loadSiteConfig(): Promise<SiteConfig> {
         const data = (await res.json()) as { result?: string | null };
         if (typeof data.result === 'string' && data.result.trim()) {
           memorySiteConfig = mergeSiteConfig(JSON.parse(data.result));
+          memorySiteConfigLoadedAt = Date.now();
           return memorySiteConfig;
         }
       }
@@ -230,6 +252,7 @@ async function loadSiteConfig(): Promise<SiteConfig> {
     if (fs.existsSync(LOCAL_SITE_CONFIG_PATH)) {
       const raw = fs.readFileSync(LOCAL_SITE_CONFIG_PATH, 'utf8');
       memorySiteConfig = mergeSiteConfig(JSON.parse(raw));
+      memorySiteConfigLoadedAt = Date.now();
       return memorySiteConfig;
     }
   } catch (err) {
@@ -237,12 +260,14 @@ async function loadSiteConfig(): Promise<SiteConfig> {
   }
 
   memorySiteConfig = mergeSiteConfig(DEFAULT_SITE_CONFIG);
+  memorySiteConfigLoadedAt = Date.now();
   return memorySiteConfig;
 }
 
 async function saveSiteConfig(nextConfig: SiteConfig): Promise<SiteConfig> {
   const normalized = mergeSiteConfig({ ...nextConfig, updatedAt: Date.now() });
   memorySiteConfig = normalized;
+  memorySiteConfigLoadedAt = Date.now();
 
   const kv = getKvRestCredentials();
   if (kv) {
@@ -264,14 +289,41 @@ async function saveSiteConfig(nextConfig: SiteConfig): Promise<SiteConfig> {
     fs.writeFileSync(LOCAL_SITE_CONFIG_PATH, JSON.stringify(normalized, null, 2), 'utf8');
   }
 
+  broadcastSiteConfig(normalized);
   return normalized;
 }
 
-function verifySettingsPassword(provided: string): boolean {
-  const expected = (process.env.VIBEY_SETTINGS_PASSWORD || '').trim() || 'vibey123';
+function safeStringEqual(provided: string, expected: string): boolean {
   const a = Buffer.from(provided, 'utf8');
   const b = Buffer.from(expected, 'utf8');
   return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
+
+function verifyAdminCredentials(adminId: string, password: string): boolean {
+  const expectedId = (process.env.VIBEY_ADMIN_ID || '').trim() || 'admindeskvibey';
+  const expectedPw = (process.env.VIBEY_SETTINGS_PASSWORD || '').trim() || 'ADMINDESK';
+  return safeStringEqual(adminId.trim(), expectedId) && safeStringEqual(password, expectedPw);
+}
+
+function extractAdminAuth(req: express.Request): { adminId: string; password: string } {
+  const adminId =
+    typeof req.body?.adminId === 'string'
+      ? req.body.adminId
+      : String(req.headers['x-admin-id'] || '');
+  const password =
+    typeof req.body?.password === 'string'
+      ? req.body.password
+      : String(req.headers['x-admin-password'] || '');
+  return { adminId, password };
+}
+
+function requireAdmin(req: express.Request, res: express.Response, msg = 'Admin authentication required.'): boolean {
+  const { adminId, password } = extractAdminAuth(req);
+  if (!verifyAdminCredentials(adminId, password)) {
+    res.status(401).json({ ok: false, error: msg });
+    return false;
+  }
+  return true;
 }
 
 function sanitizeHeartPdf(raw: unknown): HeartPdfDocument | null {
@@ -308,11 +360,11 @@ function sanitizeHeartPdf(raw: unknown): HeartPdfDocument | null {
 }
 
 async function loadHeartPdfs(): Promise<HeartPdfDocument[]> {
-  if (memoryHeartPdfs) {
+  const kv = getKvRestCredentials();
+  if (memoryHeartPdfs && (!kv || Date.now() - memoryHeartPdfsLoadedAt < 2000)) {
     return memoryHeartPdfs;
   }
 
-  const kv = getKvRestCredentials();
   if (kv) {
     try {
       const res = await fetch(`${kv.url}/get/${HEART_PDFS_KEY}`, {
@@ -326,6 +378,7 @@ async function loadHeartPdfs(): Promise<HeartPdfDocument[]> {
             memoryHeartPdfs = parsed
               .map(sanitizeHeartPdf)
               .filter((item): item is HeartPdfDocument => item !== null);
+            memoryHeartPdfsLoadedAt = Date.now();
             return memoryHeartPdfs;
           }
         }
@@ -342,6 +395,7 @@ async function loadHeartPdfs(): Promise<HeartPdfDocument[]> {
         memoryHeartPdfs = raw
           .map(sanitizeHeartPdf)
           .filter((item): item is HeartPdfDocument => item !== null);
+        memoryHeartPdfsLoadedAt = Date.now();
         return memoryHeartPdfs;
       }
     }
@@ -350,6 +404,7 @@ async function loadHeartPdfs(): Promise<HeartPdfDocument[]> {
   }
 
   memoryHeartPdfs = [];
+  memoryHeartPdfsLoadedAt = Date.now();
   return memoryHeartPdfs;
 }
 
@@ -359,6 +414,7 @@ async function saveHeartPdfs(nextList: HeartPdfDocument[]): Promise<HeartPdfDocu
     .filter((item): item is HeartPdfDocument => item !== null)
     .slice(0, 40);
   memoryHeartPdfs = cleaned;
+  memoryHeartPdfsLoadedAt = Date.now();
 
   const kv = getKvRestCredentials();
   if (kv) {
@@ -2002,12 +2058,84 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.get('/api/site-config', async (_req, res) => {
+  app.get('/api/auth/config', (_req, res) => {
+    const googleClientId = (
+      process.env.GOOGLE_CLIENT_ID ||
+      process.env.VITE_GOOGLE_CLIENT_ID ||
+      ''
+    ).trim();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      googleClientId,
+      googleLoginConfigured: Boolean(googleClientId),
+    });
+  });
+
+  app.post('/api/auth/admin-login', (req, res) => {
+    const adminId = typeof req.body?.adminId === 'string' ? req.body.adminId : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!verifyAdminCredentials(adminId, password)) {
+      res.status(401).json({ ok: false, error: 'Invalid Admin ID or Password.' });
+      return;
+    }
+    res.json({
+      ok: true,
+      role: 'admin',
+      adminId: adminId.trim(),
+    });
+  });
+
+  app.get('/api/site-config/stream', async (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    siteConfigSseClients.add(res);
     try {
-      const config = await loadSiteConfig();
+      const current = await loadSiteConfig();
+      res.write(
+        `event: site_config\ndata: ${JSON.stringify({
+          config: current,
+          persistentStoreConfigured: isPersistentConfigStoreAvailable(),
+        })}\n\n`
+      );
+    } catch {
+      // Ignore initial load error
+    }
+
+    const keepalive = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        clearInterval(keepalive);
+        siteConfigSseClients.delete(res);
+      }
+    }, 20000);
+
+    req.on('close', () => {
+      clearInterval(keepalive);
+      siteConfigSseClients.delete(res);
+    });
+  });
+
+  app.get('/api/site-config', async (req, res) => {
+    try {
+      const since = Number(req.query.since);
+      const config = await loadSiteConfig(Number.isFinite(since));
       res.setHeader('Cache-Control', 'no-store');
+      if (Number.isFinite(since) && since > 0 && config.updatedAt <= since) {
+        res.json({
+          changed: false,
+          updatedAt: config.updatedAt,
+          persistentStoreConfigured: isPersistentConfigStoreAvailable(),
+        });
+        return;
+      }
       res.json({
+        changed: true,
         config,
+        updatedAt: config.updatedAt,
         persistentStoreConfigured: isPersistentConfigStoreAvailable(),
       });
     } catch (err: unknown) {
@@ -2018,14 +2146,7 @@ export function createApiApp(): express.Express {
   });
 
   app.put('/api/site-config', async (req, res) => {
-    const providedPassword =
-      typeof req.body?.password === 'string'
-        ? req.body.password
-        : String(req.headers['x-admin-password'] || '');
-    if (!verifySettingsPassword(providedPassword)) {
-      res.status(401).json({ ok: false, error: 'Incorrect admin password.' });
-      return;
-    }
+    if (!requireAdmin(req, res, 'Invalid Admin ID or Password.')) return;
 
     try {
       const incoming = req.body?.config ?? req.body;
@@ -2044,14 +2165,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/site-config/reset', async (req, res) => {
-    const providedPassword =
-      typeof req.body?.password === 'string'
-        ? req.body.password
-        : String(req.headers['x-admin-password'] || '');
-    if (!verifySettingsPassword(providedPassword)) {
-      res.status(401).json({ ok: false, error: 'Incorrect admin password.' });
-      return;
-    }
+    if (!requireAdmin(req, res, 'Invalid Admin ID or Password.')) return;
 
     try {
       const saved = await saveSiteConfig(DEFAULT_SITE_CONFIG);
@@ -2077,23 +2191,12 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/settings/verify-password', (req, res) => {
-    const provided = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!verifySettingsPassword(provided)) {
-      res.status(401).json({ ok: false, error: 'Incorrect settings password.' });
-      return;
-    }
+    if (!requireAdmin(req, res, 'Invalid Admin ID or Password.')) return;
     res.json({ ok: true });
   });
 
   app.post('/api/heart/pdfs/list', async (req, res) => {
-    const provided =
-      typeof req.body?.password === 'string'
-        ? req.body.password
-        : String(req.headers['x-admin-password'] || '');
-    if (!verifySettingsPassword(provided)) {
-      res.status(401).json({ ok: false, error: 'Admin password required for Heart.' });
-      return;
-    }
+    if (!requireAdmin(req, res, 'Only Admins can access Heart.')) return;
     try {
       const pdfs = await loadHeartPdfs();
       res.json({
@@ -2110,14 +2213,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/heart/pdfs/upload', async (req, res) => {
-    const provided =
-      typeof req.body?.password === 'string'
-        ? req.body.password
-        : String(req.headers['x-admin-password'] || '');
-    if (!verifySettingsPassword(provided)) {
-      res.status(401).json({ ok: false, error: 'Admin password required to upload PDFs to Heart.' });
-      return;
-    }
+    if (!requireAdmin(req, res, 'Only Admins can upload PDFs to Heart.')) return;
 
     const fileName =
       typeof req.body?.fileName === 'string' && req.body.fileName.trim()
@@ -2228,14 +2324,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/heart/pdfs/update', async (req, res) => {
-    const provided =
-      typeof req.body?.password === 'string'
-        ? req.body.password
-        : String(req.headers['x-admin-password'] || '');
-    if (!verifySettingsPassword(provided)) {
-      res.status(401).json({ ok: false, error: 'Admin password required.' });
-      return;
-    }
+    if (!requireAdmin(req, res, 'Only Admins can update Heart PDFs.')) return;
 
     const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
     if (!id) {
@@ -2279,14 +2368,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/heart/pdfs/delete', async (req, res) => {
-    const provided =
-      typeof req.body?.password === 'string'
-        ? req.body.password
-        : String(req.headers['x-admin-password'] || '');
-    if (!verifySettingsPassword(provided)) {
-      res.status(401).json({ ok: false, error: 'Admin password required.' });
-      return;
-    }
+    if (!requireAdmin(req, res, 'Only Admins can delete Heart PDFs.')) return;
     const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
     try {
       const existing = await loadHeartPdfs();

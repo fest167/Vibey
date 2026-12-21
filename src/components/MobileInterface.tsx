@@ -3,6 +3,7 @@ import {
   Bookmark,
   ChevronUp,
   Heart,
+  LogOut,
   MessageCircle,
   Mic,
   MicOff,
@@ -62,6 +63,11 @@ interface MobileInterfaceProps {
   onOpenTreasury: () => void;
   siteConfig: SiteConfig;
   onOpenSettings: () => void;
+  isAdmin: boolean;
+  userName: string;
+  userEmail?: string;
+  driveSyncStatus?: string | null;
+  onSignOut: () => void;
 }
 
 export function MobileInterface({
@@ -101,6 +107,11 @@ export function MobileInterface({
   onOpenTreasury,
   siteConfig,
   onOpenSettings,
+  isAdmin,
+  userName,
+  userEmail,
+  driveSyncStatus,
+  onSignOut,
 }: MobileInterfaceProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const copy = UI_COPY[language];
@@ -152,44 +163,57 @@ export function MobileInterface({
           </button>
         </div>
 
-        {/* Audio, Admin Studio & Treasury Quick Actions */}
+        {/* Audio, Admin-Only Controls & Sign Out */}
         <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label={isMl ? 'അഡ്മിൻ' : 'Admin'}
-            title={isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് എഡിറ്റർ' : 'Admin Design & Text Studio'}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
-          >
-            <Settings className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenTreasury}
-            aria-label={texts.treasuryTitle}
-            title="Admin Heart"
-            className="relative min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
-          >
-            <Heart className="w-5 h-5 fill-rose-400" />
-            {treasuryCount > 0 && (
-              <span className="absolute top-1.5 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center">
-                {treasuryCount}
-              </span>
-            )}
-          </button>
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                aria-label={isMl ? 'അഡ്മിൻ' : 'Admin'}
+                title={isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് എഡിറ്റർ' : 'Admin Design & Text Studio'}
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenTreasury}
+                aria-label={texts.treasuryTitle}
+                title="Admin Heart"
+                className="relative min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
+              >
+                <Heart className="w-4 h-4 fill-rose-400" />
+                {treasuryCount > 0 && (
+                  <span className="absolute top-1 right-0.5 min-w-[15px] h-3.5 px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center">
+                    {treasuryCount}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? copy.unmuteVoice : copy.muteVoice}
-            className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
+            className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
           >
-            {isMuted ? <VolumeX className="w-5 h-5 text-rose-600" /> : <Volume2 className="w-5 h-5" />}
+            {isMuted ? <VolumeX className="w-4 h-4 text-rose-600" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            aria-label="Sign out"
+            title={userEmail || userName}
+            className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-rose-50 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* Main Talking Tom Character Area */}
-      <main className="flex-1 min-h-0 flex flex-col items-center justify-center px-3 pt-2 pb-1 relative">
+      {/* Proportional Non-Scrollable Character Stage */}
+      <main className="flex-1 min-h-0 overflow-hidden flex flex-col items-center justify-center px-3 py-1 relative">
         <VibeyStage
           compact
           vibeyState={vibeyState}
@@ -201,8 +225,8 @@ export function MobileInterface({
           talkPulse={talkPulse}
           isMuted={isMuted}
           missingMlVoiceNote={missingMlVoiceNote}
-          canBookmark={Boolean(activeMessageId)}
-          isBookmarked={activeMessageId ? isMessageBookmarked(activeMessageId) : false}
+          canBookmark={isAdmin && Boolean(activeMessageId)}
+          isBookmarked={isAdmin && activeMessageId ? isMessageBookmarked(activeMessageId) : false}
           avatarStyle={design.avatarStyle}
           heroBadge={design.showHeroBadge ? texts.heroBadge : null}
           brandName={texts.brandName}
@@ -329,7 +353,14 @@ export function MobileInterface({
             </div>
 
             <div className="flex items-center justify-between px-5 py-2.5 border-b border-[#f0dcc9]">
-              <h2 className="text-lg font-extrabold text-[#4b2e1b]">{copy.historyTitle}</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-extrabold text-[#4b2e1b]">{copy.historyTitle}</h2>
+                {driveSyncStatus && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
+                    {driveSyncStatus}
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -359,10 +390,10 @@ export function MobileInterface({
                   error={reminderError}
                   language={language}
                   customTitle={texts.dailyReminderTitle}
-                  isBookmarked={isReminderBookmarked}
+                  isBookmarked={isAdmin ? isReminderBookmarked : false}
                   onRefresh={onRefreshReminder}
                   onListen={onListenReminder}
-                  onToggleBookmark={onToggleReminderBookmark}
+                  onToggleBookmark={isAdmin ? onToggleReminderBookmark : undefined}
                 />
               )}
 
@@ -397,17 +428,19 @@ export function MobileInterface({
                                 <Volume2 className="w-3.5 h-3.5" />
                                 <span>{copy.replay}</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => onToggleMessageBookmark(msg)}
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#855c42] cursor-pointer"
-                              >
-                                <Bookmark
-                                  className={`w-3.5 h-3.5 ${bookmarked ? 'fill-amber-500 text-amber-600' : ''
-                                    }`}
-                                />
-                                <span>{bookmarked ? copy.savedBookmark : copy.saveBookmark}</span>
-                              </button>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => onToggleMessageBookmark(msg)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#855c42] cursor-pointer"
+                                >
+                                  <Bookmark
+                                    className={`w-3.5 h-3.5 ${bookmarked ? 'fill-amber-500 text-amber-600' : ''
+                                      }`}
+                                  />
+                                  <span>{bookmarked ? copy.savedBookmark : copy.saveBookmark}</span>
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
