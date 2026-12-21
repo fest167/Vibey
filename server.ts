@@ -686,8 +686,8 @@ async function getEdgeTtsClient(voiceName: string): Promise<MsEdgeTTS> {
   }
   const initPromise = (async () => {
     const client = new MsEdgeTTS({
-      connectionTimeoutMs: 3500,
-      synthesisTimeoutMs: 11000,
+      connectionTimeoutMs: 3000,
+      synthesisTimeoutMs: 6500,
     });
     await client.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
     return client;
@@ -779,7 +779,7 @@ async function synthesizeWithEdgeTts(
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         audioStream.destroy(new Error('Edge TTS stream timeout'));
-      }, 11500);
+      }, 7000);
       audioStream.on('data', (chunk: Buffer | Uint8Array) => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
@@ -1548,21 +1548,25 @@ export async function synthesizeSpeechAudio(
     type ProviderFn = () => Promise<TtsAudioResult>;
     const providers: Array<{ name: string; fn: ProviderFn }> = [];
 
-    // 1. Primary single-voice multilingual Vibey engine (Kore): speaks EN + ML + AR seamlessly in one voice!
-    if (hasGemini) {
-      providers.push({
-        name: 'Gemini-TTS',
-        fn: () => synthesizeWithGemini(ttsText, lang, voice),
-      });
-    }
-
-    // 2. Unlimited free single-voice multilingual backup (AvaMultilingualNeural)
+    // 1. Primary ultra-fast (~1.5s) single-voice multilingual Vibey engine (no rate limits, 96kbps MP3 + 1.13x cute pitch)
     providers.push({
       name: 'Edge-Neural-TTS-Unified',
       fn: () => synthesizeWithEdgeTts(ttsText, lang),
     });
 
-    // 3. Language-specific fallbacks only if both primary engines fail
+    // 2. Instant (~0.4s) Google Translate safety backup so voice NEVER stalls or stays silent
+    providers.push({
+      name: 'Google-Translate-TTS',
+      fn: () => synthesizeWithGoogleTranslateTts(ttsText, hasArabic ? 'ar' : hasMalayalam ? 'ml' : 'en'),
+    });
+
+    // 3. Optional extra providers only if both primary + fast backup fail
+    if (googleTtsKey) {
+      providers.push({
+        name: 'Google-Cloud-TTS',
+        fn: () => synthesizeWithGoogleCloudTts(googleTtsKey, ttsText, lang),
+      });
+    }
     if (hasMalayalam && !hasArabic && sarvamKey) {
       providers.push({
         name: 'Sarvam-AI',
@@ -1575,22 +1579,18 @@ export async function synthesizeSpeechAudio(
         fn: () => synthesizeWithElevenLabs(vibeyLsKey, ttsText, lang),
       });
     }
-    if (googleTtsKey) {
-      providers.push({
-        name: 'Google-Cloud-TTS',
-        fn: () => synthesizeWithGoogleCloudTts(googleTtsKey, ttsText, lang),
-      });
-    }
     if (openAiKey && !hasMalayalam) {
       providers.push({
         name: 'OpenAI-TTS',
         fn: () => synthesizeWithOpenAi(openAiKey, ttsText),
       });
     }
-    providers.push({
-      name: 'Google-Translate-TTS',
-      fn: () => synthesizeWithGoogleTranslateTts(ttsText, hasArabic ? 'ar' : hasMalayalam ? 'ml' : 'en'),
-    });
+    if (hasGemini) {
+      providers.push({
+        name: 'Gemini-TTS',
+        fn: () => synthesizeWithGemini(ttsText, lang, voice),
+      });
+    }
 
     for (const provider of providers) {
       try {

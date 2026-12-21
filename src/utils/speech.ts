@@ -25,15 +25,20 @@ function getAudioContext(): AudioContext | null {
 /** Unlocks Web Audio playback on iOS/mobile browsers during a user gesture. */
 export function unlockAudioPlayback(): void {
   const ctx = getAudioContext();
-  if (!ctx || audioUnlocked) return;
+  if (!ctx) return;
   try {
-    const buffer = ctx.createBuffer(1, 1, 22050);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.start(0);
-    if (ctx.state === 'running') {
-      audioUnlocked = true;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    if (!audioUnlocked) {
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+      if (ctx.state === 'running') {
+        audioUnlocked = true;
+      }
     }
   } catch {
     // Ignore if browser blocks before first gesture
@@ -455,6 +460,12 @@ export function speakVibeyText({
           const chunk = await p;
           if (cancelled) return null;
           if (ctx.state === 'suspended') {
+            await Promise.race([
+              ctx.resume().catch(() => {}),
+              new Promise<void>((r) => window.setTimeout(r, 150)),
+            ]);
+          }
+          if (ctx.state !== 'running') {
             await ctx.resume().catch(() => {});
           }
           if (ctx.state !== 'running') return null;

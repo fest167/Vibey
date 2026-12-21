@@ -148,6 +148,6 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
         ? 'en'
         : baseLang;
 
-  const pieces = splitLongText(prepared, 420, 480, true);
+  const pieces = splitLongText(prepared, 240, 280, true);
   return pieces.map((piece) => ({ text: piece, lang: detectedLang }));
 }
