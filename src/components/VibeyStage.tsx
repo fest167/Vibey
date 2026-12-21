@@ -22,6 +22,9 @@ interface VibeyStageProps {
   onToggleBookmark?: () => void;
   onPlayCuteVoice?: () => void;
   compact?: boolean;
+  avatarStyle?: '3d' | 'illustrated';
+  heroBadge?: string | null;
+  brandName?: string;
 }
 
 export function VibeyStage({
@@ -41,8 +44,12 @@ export function VibeyStage({
   onToggleBookmark,
   onPlayCuteVoice,
   compact = false,
+  avatarStyle = '3d',
+  heroBadge,
+  brandName,
 }: VibeyStageProps) {
-  const [use3D, setUse3D] = useState(true);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const use3D = avatarStyle === '3d' && !webglFailed;
   const copy = UI_COPY[language];
 
   const activeMood: VibeyMood = (() => {
@@ -136,6 +143,18 @@ export function VibeyStage({
 
   return (
     <div className="relative flex flex-col items-center justify-center w-full select-none">
+      {heroBadge && (
+        <div
+          className="mb-1.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border shadow-xs"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--vibey-surface-bg) 88%, transparent)',
+            borderColor: 'var(--vibey-border)',
+            color: 'var(--vibey-text-secondary)',
+          }}
+        >
+          <span>{heroBadge}</span>
+        </div>
+      )}
       {/* Floating Speech / Transcript / Thinking Bubble */}
       <div
         className={`relative z-20 w-full flex justify-center transition-all duration-200 ${compact ? 'min-h-[52px] sm:min-h-[68px] mb-1.5 sm:mb-2 px-2 sm:px-3' : 'min-h-[68px] xl:min-h-[84px] mb-2 xl:mb-3 px-4 xl:px-6'
@@ -301,7 +320,7 @@ export function VibeyStage({
               isMuted={isMuted}
               ariaLabel={isSleepy ? copy.tapToWake : copy.tapVibey}
               onPoke={onPokeVibey}
-              onWebGLUnavailable={() => setUse3D(false)}
+              onWebGLUnavailable={() => setWebglFailed(true)}
             />
           </div>
         ) : (
@@ -374,7 +393,7 @@ export function VibeyStage({
             <div className="relative">
               <motion.img
                 src={spriteUrl}
-                alt={copy.brandName}
+                alt={brandName || copy.brandName}
                 draggable={false}
                 referrerPolicy="no-referrer"
                 animate={

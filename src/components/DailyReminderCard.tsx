@@ -7,6 +7,7 @@ interface DailyReminderCardProps {
   loading: boolean;
   error: string | null;
   language: Language;
+  customTitle?: string;
   isBookmarked: boolean;
   onRefresh: () => void;
   onListen: (text: string, lang: Language) => void;
@@ -18,6 +19,7 @@ export function DailyReminderCard({
   loading,
   error,
   language,
+  customTitle,
   isBookmarked,
   onRefresh,
   onListen,
@@ -26,10 +28,13 @@ export function DailyReminderCard({
   const copy = UI_COPY[language];
 
   return (
-    <section className="rounded-3xl bg-white/85 backdrop-blur-md border border-[#efd7c0] p-5 shadow-[0_8px_24px_rgba(92,58,36,0.06)]">
+    <section className="vibey-card-surface backdrop-blur-md border p-5 shadow-[0_8px_24px_rgba(92,58,36,0.06)]">
       <div className="flex items-center justify-between gap-2 mb-2.5">
-        <div className="flex items-center gap-2 text-xs font-bold text-[#8b5a34]">
-          <span>{copy.dailyReminderTitle}</span>
+        <div
+          className="flex items-center gap-2 text-xs font-bold"
+          style={{ color: 'var(--vibey-text-secondary)' }}
+        >
+          <span>{customTitle || copy.dailyReminderTitle}</span>
           {reminder && (
             <>
               <span aria-hidden="true">·</span>
@@ -88,14 +93,27 @@ export function DailyReminderCard({
       ) : reminder ? (
         <div>
           <div className="flex items-baseline justify-between gap-2 mb-1">
-            <h3 className="text-base font-extrabold text-[#4f301c]">{reminder.title}</h3>
+            <h3
+              className="text-base font-extrabold"
+              style={{ color: 'var(--vibey-text-primary)' }}
+            >
+              {reminder.title}
+            </h3>
             {reminder.arabicOrPhrase && (
-              <span className="text-xs font-bold text-[#a6621b] whitespace-nowrap shrink-0">
+              <span
+                className="text-xs font-bold whitespace-nowrap shrink-0"
+                style={{ color: 'var(--vibey-accent)' }}
+              >
                 {reminder.arabicOrPhrase}
               </span>
             )}
           </div>
-          <p className="text-sm text-[#613f29] leading-relaxed font-medium">{reminder.reminder}</p>
+          <p
+            className="text-sm leading-relaxed font-medium"
+            style={{ color: 'var(--vibey-text-secondary)' }}
+          >
+            {reminder.reminder}
+          </p>
         </div>
       ) : null}
     </section>

@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ChatMessage,
   DailyReminder,
-  HardwareDeviceInfo,
   Language,
-  SerialConnectionStatus,
+  SiteConfig,
   TreasuryCategory,
   TreasuryItem,
   VibeyMood,
@@ -20,20 +19,6 @@ import {
   speakVibeyText,
   unlockAudioPlayback,
 } from './utils/speech';
-import {
-  fetchHardwareState,
-  isWirelessDeviceOnline,
-  publishHardwareState,
-  speakOnWirelessDevice,
-  subscribeHardwareEvents,
-  subscribeHardwareState,
-} from './utils/hardwareBridge';
-import {
-  fetchSerialStatus,
-  speakOnSerialDevice,
-  subscribeSerialStatus,
-  subscribeSerialTurns,
-} from './utils/serialBridge';
 import type { ComprehensiveDua } from './data/comprehensiveDuas';
 import { MobileInterface } from './components/MobileInterface';
 import { LaptopInterface } from './components/LaptopInterface';
@@ -42,6 +27,7 @@ import { TreasuryDrawer } from './components/TreasuryDrawer';
 import { StudyLibrary } from './components/StudyLibrary';
 import { getLocalPresetAnswer } from './utils/localPresetAnswers';
 import { buildVibeyTreasuryItems } from './data/vibeyKnowledge';
+import { DEFAULT_SITE_CONFIG, mergeSiteConfig } from './data/siteConfig';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -75,6 +61,42 @@ interface SpeechRecognitionLike {
 
 const TREASURY_STORAGE_KEY = 'vibey_treasury_v1';
 const TREASURY_SEEDED_KEY = 'vibey_treasury_seeded_v1';
+const SITE_CONFIG_STORAGE_KEY = 'vibey_site_config_v1';
+
+function applySiteDesignTokens(config: SiteConfig, lang: Language): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const { colors, fontStyle, cardRadius } = config.design;
+  root.style.setProperty('--vibey-bg-start', colors.bgStart);
+  root.style.setProperty('--vibey-bg-mid', colors.bgMid);
+  root.style.setProperty('--vibey-bg-end', colors.bgEnd);
+  root.style.setProperty('--vibey-header-bg', colors.headerBg);
+  root.style.setProperty('--vibey-surface-bg', colors.surfaceBg);
+  root.style.setProperty('--vibey-border', colors.borderColor);
+  root.style.setProperty('--vibey-text-primary', colors.textPrimary);
+  root.style.setProperty('--vibey-text-secondary', colors.textSecondary);
+  root.style.setProperty('--vibey-accent', colors.accentPrimary);
+  root.style.setProperty('--vibey-accent-text', colors.accentText);
+
+  const fontMap: Record<SiteConfig['design']['fontStyle'], string> = {
+    nunito: '"Nunito", "Noto Sans Malayalam", system-ui, sans-serif',
+    modern: '"Plus Jakarta Sans", "Noto Sans Malayalam", system-ui, sans-serif',
+    classic: '"Amiri", "Noto Sans Malayalam", Georgia, serif',
+  };
+  root.style.setProperty('--font-sans', fontMap[fontStyle] || fontMap.nunito);
+
+  const radiusMap: Record<SiteConfig['design']['cardRadius'], string> = {
+    soft: '1.5rem',
+    pill: '2rem',
+    crisp: '0.875rem',
+  };
+  root.style.setProperty('--vibey-radius', radiusMap[cardRadius] || radiusMap.soft);
+
+  const t = config.texts[lang];
+  if (t.brandName) {
+    document.title = t.subtitle ? `${t.brandName} — ${t.subtitle}` : t.brandName;
+  }
+}
 
 function detectBookmarkCategory(msg: ChatMessage): TreasuryCategory {
   const lower = msg.text.toLowerCase();
@@ -132,13 +154,16 @@ export default function App() {
 
   const [treasuryOpen, setTreasuryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [serialStatus, setSerialStatus] = useState<SerialConnectionStatus | null>(null);
-  const serialConnectedRef = useRef(false);
-  serialConnectedRef.current = Boolean(serialStatus?.connected);
-  const wirelessConnectedRef = useRef(false);
-  const [wirelessDevice, setWirelessDevice] = useState<HardwareDeviceInfo | null>(null);
-  const [renderWsOnline, setRenderWsOnline] = useState(false);
-  const [wirelessNow, setWirelessNow] = useState(() => Date.now());
+  const [persistentStoreConfigured, setPersistentStoreConfigured] = useState(true);
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>(() => {
+    try {
+      const saved = localStorage.getItem(SITE_CONFIG_STORAGE_KEY);
+      if (saved) return mergeSiteConfig(JSON.parse(saved));
+    } catch {
+      // Ignore storage error
+    }
+    return DEFAULT_SITE_CONFIG;
+  });
   const [treasuryItems, setTreasuryItems] = useState<TreasuryItem[]>(() => {
     try {
       const saved = localStorage.getItem(TREASURY_STORAGE_KEY);
@@ -374,91 +399,41 @@ export default function App() {
         return;
       }
 
-      const startBrowserSpeech = () => {
-        setVibeyState('talking');
-        const speakCleanup = speakVibeyText({
-          text,
-          lang,
-          isMuted,
-          audioUrl,
-          onStart: () => {
-            setVibeyState('talking');
-          },
-          onBoundary: () => {
-            setTalkPulse((p) => p + 1);
-          },
-          onMissingMlVoice: () => {
-            setMissingMlVoiceNote(true);
-          },
-          onEnd: () => {
-            stopAmbient?.();
-            resetSleepTimer();
-            if (happyCelebrate) {
-              setVibeyState('happy');
-              setMood('happy');
-              stateTimerRef.current = window.setTimeout(() => {
-                setVibeyState('idle');
-                setMood('main');
-              }, 2200);
-            } else {
-              setVibeyState('idle');
-            }
-          },
-        });
-
-        speechCleanupRef.current = () => {
+      setVibeyState('talking');
+      const speakCleanup = speakVibeyText({
+        text,
+        lang,
+        isMuted,
+        audioUrl,
+        onStart: () => {
+          setVibeyState('talking');
+        },
+        onBoundary: () => {
+          setTalkPulse((p) => p + 1);
+        },
+        onMissingMlVoice: () => {
+          setMissingMlVoiceNote(true);
+        },
+        onEnd: () => {
           stopAmbient?.();
-          speakCleanup();
-        };
-      };
-
-      if (serialConnectedRef.current) {
-        setVibeyState('talking');
-        void speakOnSerialDevice(text, lang)
-          .then(() => {
-            stopAmbient?.();
-            if (happyCelebrate) {
-              setVibeyState('happy');
-              stateTimerRef.current = window.setTimeout(() => {
-                setVibeyState('idle');
-                setMood('main');
-              }, 2200);
-            } else {
-              setVibeyState('idle');
-            }
-          })
-          .catch((err) => {
-            console.warn('[ESP32-SPK] Falling back to browser speech:', err);
-            startBrowserSpeech();
-          });
-        return;
-      }
-
-      if (wirelessConnectedRef.current) {
-        setVibeyState('talking');
-        void speakOnWirelessDevice(text, lang)
-          .then(() => {
+          resetSleepTimer();
+          if (happyCelebrate) {
+            setVibeyState('happy');
+            setMood('happy');
             stateTimerRef.current = window.setTimeout(() => {
-              stopAmbient?.();
-              if (happyCelebrate) {
-                setVibeyState('happy');
-                stateTimerRef.current = window.setTimeout(() => {
-                  setVibeyState('idle');
-                  setMood('main');
-                }, 2200);
-              } else {
-                setVibeyState('idle');
-              }
-            }, 2500);
-          })
-          .catch((err) => {
-            console.warn('[ESP32-SPK] Falling back to browser speech:', err);
-            startBrowserSpeech();
-          });
-        return;
-      }
+              setVibeyState('idle');
+              setMood('main');
+            }, 2200);
+          } else {
+            setVibeyState('idle');
+          }
+        },
+      });
 
-      startBrowserSpeech();
+      speechCleanupRef.current = () => {
+        stopAmbient?.();
+        speakCleanup();
+      };
     },
     [isMuted, resetSleepTimer]
   );
@@ -1035,11 +1010,11 @@ export default function App() {
         setMood('main');
         setActiveMessageId(null);
         setMissingMlVoiceNote(false);
-        setBubbleText(UI_COPY[nextLang].welcomeGreeting);
+        setBubbleText(siteConfig.texts[nextLang].welcomeGreeting);
         setActiveSpeechLang(nextLang);
       }
     },
-    [vibeyState, resetSleepTimer]
+    [vibeyState, resetSleepTimer, siteConfig]
   );
 
   const handleClearChat = useCallback(() => {
@@ -1050,9 +1025,9 @@ export default function App() {
     setMissingMlVoiceNote(false);
     setVibeyState('idle');
     setMood('main');
-    setBubbleText(UI_COPY[language].welcomeGreeting);
+    setBubbleText(siteConfig.texts[language].welcomeGreeting);
     setActiveSpeechLang(language);
-  }, [language]);
+  }, [language, siteConfig]);
 
   // Treasury bookmarking helpers
   const isMessageBookmarked = useCallback(
@@ -1181,146 +1156,105 @@ export default function App() {
     speakAndAnimate(picked.text, language, picked.mood, true);
   }, [language, isMuted, resetSleepTimer, speakAndAnimate]);
 
-  const hardwareHandlersRef = useRef({
-    poke: handlePokeVibey,
-    toggleMic: handleToggleMic,
-    playCuteVoice: handlePlayCuteVoice,
-    changeLanguage: handleChangeLanguage,
-  });
-  hardwareHandlersRef.current = {
-    poke: handlePokeVibey,
-    toggleMic: handleToggleMic,
-    playCuteVoice: handlePlayCuteVoice,
-    changeLanguage: handleChangeLanguage,
-  };
-
+  // Apply design tokens whenever siteConfig or language changes
   useEffect(() => {
-    void fetchSerialStatus().then(setSerialStatus).catch(() => {});
-    const unsubStatus = subscribeSerialStatus(setSerialStatus);
-    const unsubTurns = subscribeSerialTurns((turn) => {
-      const userMsg: ChatMessage = {
-        id: `esp-user-${turn.timestamp}`,
-        role: 'user',
-        text: turn.transcript,
-        language: turn.detectedLanguage,
-        timestamp: turn.timestamp,
-      };
-      const vibeyMsg: ChatMessage = {
-        id: `esp-vibey-${turn.timestamp}`,
-        role: 'vibey',
-        text: turn.reply,
-        language: turn.detectedLanguage,
-        mood: (turn.mood as VibeyMood) || 'main',
-        timestamp: turn.timestamp + 1,
-      };
-      setMessages((prev) => [...prev, userMsg, vibeyMsg]);
-      setActiveMessageId(vibeyMsg.id);
-      setBubbleText(turn.reply);
-      setMood((turn.mood as VibeyMood) || 'main');
-      setVibeyState('idle');
-    });
-    return () => {
-      unsubStatus();
-      unsubTurns();
-    };
-  }, []);
+    applySiteDesignTokens(siteConfig, language);
+  }, [siteConfig, language]);
 
+  // Load published site design & texts from server on mount
   useEffect(() => {
-    void fetchHardwareState()
-      .then((snap) => setWirelessDevice(snap.device))
-      .catch(() => {});
-    const unsub = subscribeHardwareState((snap) => {
-      setWirelessDevice(snap.device);
-      setWirelessNow(Date.now());
-    });
-    const timer = window.setInterval(() => setWirelessNow(Date.now()), 5000);
-    return () => {
-      unsub();
-      window.clearInterval(timer);
-    };
-  }, []);
-
-  useEffect(() => {
-    const checkRenderHealth = async () => {
-      try {
-        const saved = localStorage.getItem('vibey_ws_server_url');
-        const base =
-          !saved || saved === 'http://localhost:3001'
-            ? 'https://vibey-clbg.onrender.com'
-            : saved;
-        const httpUrl = base
-          .trim()
-          .replace(/\/+$/, '')
-          .replace(/^wss:\/\//i, 'https://')
-          .replace(/^ws:\/\//i, 'http://')
-          .replace(/\/ws\/audio$/i, '');
-        const res = await fetch(`${httpUrl}/health`);
-        if (!res.ok) {
-          setRenderWsOnline(false);
-          return;
+    let active = true;
+    fetch('/api/site-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { config?: unknown; persistentStoreConfigured?: boolean } | null) => {
+        if (!active || !data?.config) return;
+        const merged = mergeSiteConfig(data.config);
+        setSiteConfig(merged);
+        if (typeof data.persistentStoreConfigured === 'boolean') {
+          setPersistentStoreConfigured(data.persistentStoreConfigured);
         }
-        const data = (await res.json()) as { ok?: boolean; clients?: number };
-        setRenderWsOnline(Boolean(data.ok) && Number(data.clients ?? 0) > 0);
-      } catch {
-        setRenderWsOnline(false);
-      }
+        try {
+          localStorage.setItem(SITE_CONFIG_STORAGE_KEY, JSON.stringify(merged));
+        } catch {
+          // Ignore storage error
+        }
+        setBubbleText((prev) =>
+          prev === UI_COPY.en.welcomeGreeting || prev === UI_COPY.ml.welcomeGreeting
+            ? merged.texts[languageRef.current].welcomeGreeting
+            : prev
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
     };
-
-    void checkRenderHealth();
-    const healthTimer = window.setInterval(() => void checkRenderHealth(), 12000);
-    return () => window.clearInterval(healthTimer);
   }, []);
 
-  useEffect(() => {
-    return subscribeHardwareEvents((ev) => {
-      switch (ev.type) {
-        case 'poke':
-        case 'wake':
-          hardwareHandlersRef.current.poke();
-          break;
-        case 'mic_toggle':
-          void hardwareHandlersRef.current.toggleMic();
-          break;
-        case 'play_cute_voice':
-          hardwareHandlersRef.current.playCuteVoice();
-          break;
-        case 'set_language':
-          if (ev.language) hardwareHandlersRef.current.changeLanguage(ev.language);
-          break;
-        case 'set_kids_mode':
-          if (typeof ev.kidsMode === 'boolean') setKidsMode(ev.kidsMode);
-          break;
-        case 'set_mute':
-          if (typeof ev.isMuted === 'boolean') setIsMuted(ev.isMuted);
-          break;
-        default:
-          break;
+  const handleSaveSiteConfig = useCallback(
+    async (nextConfig: SiteConfig, password: string) => {
+      const res = await fetch('/api/site-config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password, config: nextConfig }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        config?: unknown;
+        persistentStoreConfigured?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Failed to save site configuration.');
       }
-    });
-  }, []);
+      const saved = mergeSiteConfig(data.config ?? nextConfig);
+      setSiteConfig(saved);
+      const persistent =
+        typeof data.persistentStoreConfigured === 'boolean'
+          ? data.persistentStoreConfigured
+          : persistentStoreConfigured;
+      setPersistentStoreConfigured(persistent);
+      try {
+        localStorage.setItem(SITE_CONFIG_STORAGE_KEY, JSON.stringify(saved));
+      } catch {
+        // Ignore storage error
+      }
+      if (messages.length === 0) {
+        setBubbleText(saved.texts[language].welcomeGreeting);
+      }
+      return { config: saved, persistentStoreConfigured: persistent };
+    },
+    [language, messages.length, persistentStoreConfigured]
+  );
 
-  useEffect(() => {
-    void publishHardwareState({
-      vibeyState,
-      mood,
-      language,
-      kidsMode,
-      isMuted,
-      micLevel: Number(micLevel.toFixed(2)),
-      talkPulse,
-      bubbleText,
-      approachingPrayer: null,
-    });
-  }, [
-    vibeyState,
-    mood,
-    language,
-    kidsMode,
-    isMuted,
-    talkPulse,
-    bubbleText,
-    micLevel,
-  ]);
+  const handleResetSiteConfig = useCallback(
+    async (password: string) => {
+      const res = await fetch('/api/site-config/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        config?: unknown;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Failed to reset site configuration.');
+      }
+      const resetCfg = mergeSiteConfig(data.config ?? DEFAULT_SITE_CONFIG);
+      setSiteConfig(resetCfg);
+      try {
+        localStorage.removeItem(SITE_CONFIG_STORAGE_KEY);
+      } catch {
+        // Ignore storage error
+      }
+      if (messages.length === 0) {
+        setBubbleText(resetCfg.texts[language].welcomeGreeting);
+      }
+      return resetCfg;
+    },
+    [language, messages.length]
+  );
 
   const visibleMessages = useMemo(
     () => messages.filter((m) => m.language === language),
@@ -1331,19 +1265,6 @@ export default function App() {
     () => treasuryItems.filter((item) => item.language === language).length,
     [treasuryItems, language]
   );
-
-  const wirelessConnected =
-    renderWsOnline ||
-    (Boolean(wirelessDevice?.lastSeenAt) &&
-      wirelessNow - (wirelessDevice?.lastSeenAt ?? 0) < 60000 &&
-      isWirelessDeviceOnline(wirelessDevice));
-  wirelessConnectedRef.current = wirelessConnected;
-  const anyHardwareConnected = Boolean(serialStatus?.connected) || wirelessConnected;
-  const activeHardwareLabel = serialStatus?.connected
-    ? serialStatus.port
-    : wirelessConnected
-      ? wirelessDevice?.deviceId || 'Wi-Fi'
-      : null;
 
   const sharedProps = {
     language,
@@ -1387,19 +1308,31 @@ export default function App() {
     onToggleReminderBookmark: toggleReminderBookmark,
     treasuryCount: visibleTreasuryCount,
     onOpenTreasury: () => setTreasuryOpen(true),
-    hardwareConnected: anyHardwareConnected,
-    hardwarePort: activeHardwareLabel,
+    siteConfig,
     onOpenSettings: () => setSettingsOpen(true),
   };
 
   return (
-    <div className="vibey-bg min-h-[100dvh] w-full text-[#4b2e1b]">
+    <div
+      className="vibey-bg min-h-[100dvh] w-full"
+      style={{ color: 'var(--vibey-text-primary)' }}
+    >
       <MobileInterface {...sharedProps} />
       <LaptopInterface {...sharedProps} />
-      <StudyLibrary language={language} onSpeak={(text, lang) => speakAndAnimate(text, lang, 'reading', false)} />
-      <span className="fixed bottom-1 right-5 z-30 text-[11px] font-medium text-[#7b583f]/80 pointer-events-none select-none">
-        Developed by Mr. Ajmi, Sr. Fizan, Shamsudheen, Sinan P
-      </span>
+      {siteConfig.design.showStudyLibrary && (
+        <StudyLibrary
+          language={language}
+          onSpeak={(text, lang) => speakAndAnimate(text, lang, 'reading', false)}
+        />
+      )}
+      {siteConfig.design.showFooterCredit && siteConfig.texts[language].footerCredit && (
+        <span
+          className="fixed bottom-1 right-5 z-30 text-[11px] font-medium pointer-events-none select-none opacity-80"
+          style={{ color: 'var(--vibey-text-secondary)' }}
+        >
+          {siteConfig.texts[language].footerCredit}
+        </span>
+      )}
       <TreasuryDrawer
         open={treasuryOpen}
         onClose={() => setTreasuryOpen(false)}
@@ -1415,18 +1348,11 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         language={language}
-        onChangeLanguage={handleChangeLanguage}
-        isMuted={isMuted}
-        onToggleMute={handleToggleMute}
-        serialStatus={serialStatus}
-        onSerialStatusChange={setSerialStatus}
-        wirelessDevice={wirelessDevice}
-        wirelessConnected={wirelessConnected}
-        onRefreshWireless={() =>
-          void fetchHardwareState()
-            .then((snap) => setWirelessDevice(snap.device))
-            .catch(() => {})
-        }
+        siteConfig={siteConfig}
+        persistentStoreConfigured={persistentStoreConfigured}
+        onSaveSiteConfig={handleSaveSiteConfig}
+        onResetSiteConfig={handleResetSiteConfig}
+        onPreviewConfig={(draft) => applySiteDesignTokens(draft, language)}
       />
     </div>
   );

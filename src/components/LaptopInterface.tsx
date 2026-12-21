@@ -10,8 +10,15 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { ChatMessage, DailyReminder, Language, VibeyMood, VibeyState } from '../types';
-import { SUGGESTION_CHIPS, UI_COPY } from '../constants';
+import type {
+  ChatMessage,
+  DailyReminder,
+  Language,
+  SiteConfig,
+  VibeyMood,
+  VibeyState,
+} from '../types';
+import { UI_COPY } from '../constants';
 import { VibeyStage } from './VibeyStage';
 import { DailyReminderCard } from './DailyReminderCard';
 
@@ -50,8 +57,7 @@ interface LaptopInterfaceProps {
   onToggleReminderBookmark: () => void;
   treasuryCount: number;
   onOpenTreasury: () => void;
-  hardwareConnected: boolean;
-  hardwarePort: string | null;
+  siteConfig: SiteConfig;
   onOpenSettings: () => void;
 }
 
@@ -90,12 +96,13 @@ export function LaptopInterface({
   onToggleReminderBookmark,
   treasuryCount,
   onOpenTreasury,
-  hardwareConnected,
-  hardwarePort,
+  siteConfig,
   onOpenSettings,
 }: LaptopInterfaceProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const copy = UI_COPY[language];
+  const texts = siteConfig.texts[language];
+  const design = siteConfig.design;
   const isListening = vibeyState === 'listening';
   const isThinking = vibeyState === 'thinking';
   const isMl = language === 'ml';
@@ -109,11 +116,22 @@ export function LaptopInterface({
   return (
     <div className="hidden lg:flex flex-col h-[100dvh] w-full overflow-hidden">
       {/* Clean Desktop Header */}
-      <header className="shrink-0 h-16 px-5 xl:px-8 border-b border-[#edd4bc]/80 bg-white/55 backdrop-blur-md flex items-center justify-between gap-4 xl:gap-8">
-        <div className="flex items-center shrink-0">
-          <span className="text-2xl font-extrabold tracking-tight text-[#4b2e1b] whitespace-nowrap">
-            {copy.brandName}
+      <header className="vibey-header-bar shrink-0 h-16 px-5 xl:px-8 border-b backdrop-blur-md flex items-center justify-between gap-4 xl:gap-8">
+        <div className="flex items-baseline gap-2.5 shrink-0">
+          <span
+            className="text-2xl font-extrabold tracking-tight whitespace-nowrap"
+            style={{ color: 'var(--vibey-text-primary)' }}
+          >
+            {texts.brandName}
           </span>
+          {texts.subtitle && (
+            <span
+              className="text-xs font-bold whitespace-nowrap hidden xl:inline"
+              style={{ color: 'var(--vibey-text-secondary)' }}
+            >
+              {texts.subtitle}
+            </span>
+          )}
         </div>
 
         {/* Center Language Switch + Mode Controls */}
@@ -165,35 +183,16 @@ export function LaptopInterface({
           </button>
         </div>
 
-        {/* Right Primary Actions: Settings (with Physical Device Status) + Treasury + Clear Chat */}
+        {/* Right Primary Actions: Admin Studio + Treasury + Clear Chat */}
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onOpenSettings}
-            title={
-              hardwareConnected
-                ? `Physical Vibey connected on ${hardwarePort || 'USB'}`
-                : 'Physical Vibey not connected — click to connect'
-            }
-            className={`px-3.5 py-2 rounded-full border text-xs font-extrabold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${hardwareConnected
-              ? 'bg-emerald-50/95 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
-              : 'bg-white/80 hover:bg-white border-[#e6ccb3] text-[#613f29]'
-              }`}
+            title={isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് എഡിറ്റർ' : 'Admin Design & Text Studio'}
+            className="px-3.5 py-2 rounded-full border text-xs font-extrabold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-white/80 hover:bg-white border-[#e6ccb3] text-[#613f29]"
           >
-            <span
-              className={`w-2 h-2 rounded-full ${hardwareConnected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-400'
-                }`}
-            />
             <Settings className="w-3.5 h-3.5" />
-            <span>
-              {isMl
-                ? hardwareConnected
-                  ? `കണക്റ്റഡ് (${hardwarePort ?? 'ESP32'})`
-                  : 'സെറ്റിംഗ്സ്'
-                : hardwareConnected
-                  ? `Connected (${hardwarePort ?? 'ESP32'})`
-                  : 'Settings'}
-            </span>
+            <span>{isMl ? 'അഡ്മിൻ' : 'Admin'}</span>
           </button>
 
           <button
@@ -202,7 +201,7 @@ export function LaptopInterface({
             className="px-4 py-2 rounded-full bg-amber-100/90 hover:bg-amber-200/80 border border-amber-300/70 text-xs font-extrabold text-[#5c3a24] flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BookOpen className="w-4 h-4 text-amber-700" />
-            <span>{copy.treasuryTitle}</span>
+            <span>{texts.treasuryTitle}</span>
             {treasuryCount > 0 && (
               <span className="tabular-nums text-[#8b4f18]">· {treasuryCount}</span>
             )}
@@ -223,7 +222,7 @@ export function LaptopInterface({
       {/* Two-Column Laptop Companion Studio */}
       <div className="flex-1 min-h-0 max-w-7xl w-full mx-auto grid grid-cols-12 gap-5 xl:gap-7 px-5 xl:px-8 py-4 xl:py-5">
         {/* Left 7 Cols: Interactive Vibey Hero Stage + Mic & Text Dock */}
-        <section className="col-span-7 flex flex-col justify-between rounded-3xl bg-white/45 backdrop-blur-md border border-[#efd7c0] p-4 xl:p-6 shadow-[0_14px_38px_rgba(92,58,36,0.06)] min-h-0">
+        <section className="vibey-card-surface col-span-7 flex flex-col justify-between backdrop-blur-md border p-4 xl:p-6 shadow-[0_14px_38px_rgba(92,58,36,0.06)] min-h-0">
           <div className="flex-1 min-h-0 flex items-center justify-center">
             <VibeyStage
               vibeyState={vibeyState}
@@ -237,6 +236,9 @@ export function LaptopInterface({
               missingMlVoiceNote={missingMlVoiceNote}
               canBookmark={Boolean(activeMessageId)}
               isBookmarked={activeMessageId ? isMessageBookmarked(activeMessageId) : false}
+              avatarStyle={design.avatarStyle}
+              heroBadge={design.showHeroBadge ? texts.heroBadge : null}
+              brandName={texts.brandName}
               onPokeVibey={onPokeVibey}
               onReplaySpeech={onReplayCurrent}
               onPlayCuteVoice={onPlayCuteVoice}
@@ -251,9 +253,9 @@ export function LaptopInterface({
           <div className="shrink-0 pt-3 space-y-3">
             {/* Suggestion Chips */}
             <div className="flex flex-wrap items-center justify-center gap-2">
-              {SUGGESTION_CHIPS[language].map((chip) => (
+              {texts.suggestionChips.map((chip) => (
                 <button
-                  key={chip.label}
+                  key={`${chip.label}-${chip.prompt}`}
                   type="button"
                   disabled={isThinking}
                   onClick={() => onSendMessage(chip.prompt)}
@@ -311,7 +313,7 @@ export function LaptopInterface({
                   type="text"
                   value={inputValue}
                   onChange={(e) => onInputChange(e.target.value)}
-                  placeholder={copy.typePlaceholder}
+                  placeholder={texts.typePlaceholder}
                   disabled={isThinking}
                   className="flex-1 min-w-0 bg-transparent text-sm font-semibold text-[#4b2e1b] placeholder:text-[#a27a5d] focus:outline-none py-2"
                 />
@@ -330,21 +332,32 @@ export function LaptopInterface({
 
         {/* Right 5 Cols: Daily Reminder + Live Conversation Log */}
         <aside className="col-span-5 flex flex-col gap-3.5 xl:gap-4 min-h-0 overflow-y-auto vibey-scroll pr-0.5">
-          <DailyReminderCard
-            reminder={dailyReminder}
-            loading={reminderLoading}
-            error={reminderError}
-            language={language}
-            isBookmarked={isReminderBookmarked}
-            onRefresh={onRefreshReminder}
-            onListen={onListenReminder}
-            onToggleBookmark={onToggleReminderBookmark}
-          />
+          {design.showDailyReminder && (
+            <DailyReminderCard
+              reminder={dailyReminder}
+              loading={reminderLoading}
+              error={reminderError}
+              language={language}
+              customTitle={texts.dailyReminderTitle}
+              isBookmarked={isReminderBookmarked}
+              onRefresh={onRefreshReminder}
+              onListen={onListenReminder}
+              onToggleBookmark={onToggleReminderBookmark}
+            />
+          )}
 
-          <section className="flex-1 min-h-[210px] flex flex-col rounded-3xl bg-white/75 backdrop-blur-md border border-[#efd7c0] shadow-[0_8px_24px_rgba(92,58,36,0.05)] overflow-hidden">
+          <section className="vibey-card-surface flex-1 min-h-[210px] flex flex-col backdrop-blur-md border shadow-[0_8px_24px_rgba(92,58,36,0.05)] overflow-hidden">
             <div className="shrink-0 px-5 py-3.5 border-b border-[#f0dcc9] flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#4b2e1b]">{copy.historyTitle}</h2>
-              <span className="text-xs font-semibold text-[#8c6246] tabular-nums">
+              <h2
+                className="text-sm font-extrabold"
+                style={{ color: 'var(--vibey-text-primary)' }}
+              >
+                {copy.historyTitle}
+              </h2>
+              <span
+                className="text-xs font-semibold tabular-nums"
+                style={{ color: 'var(--vibey-text-secondary)' }}
+              >
                 {messages.length} {messages.length === 1 ? copy.messageSingular : copy.messagePlural}
               </span>
             </div>
@@ -352,8 +365,11 @@ export function LaptopInterface({
             <div ref={scrollRef} className="flex-1 overflow-y-auto vibey-scroll p-5 space-y-3">
               {messages.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-center px-6">
-                  <p className="text-sm font-semibold text-[#855c42] leading-relaxed">
-                    {copy.emptyHistory}
+                  <p
+                    className="text-sm font-semibold leading-relaxed"
+                    style={{ color: 'var(--vibey-text-secondary)' }}
+                  >
+                    {texts.emptyHistory}
                   </p>
                 </div>
               ) : (

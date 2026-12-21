@@ -10,6 +10,18 @@
     --vibey-brown-soft: #855c42;
     --vibey-glow: #ffd84d;
     --vibey-glow-deep: #f59e0b;
+
+    --vibey-bg-start: #fff9f2;
+    --vibey-bg-mid: #ffe9d5;
+    --vibey-bg-end: #f5d8be;
+    --vibey-header-bg: #ffffff;
+    --vibey-surface-bg: #ffffff;
+    --vibey-border: #edd4bc;
+    --vibey-text-primary: #4b2e1b;
+    --vibey-text-secondary: #7c553b;
+    --vibey-accent: #f59e0b;
+    --vibey-accent-text: #4b2e1b;
+    --vibey-radius: 1.5rem;
   }
 
   html,
@@ -17,19 +29,30 @@
   #root {
     height: 100%;
     font-family: var(--font-sans);
-    color: var(--vibey-brown);
-    background-color: var(--vibey-cream);
+    color: var(--vibey-text-primary);
+    background-color: var(--vibey-bg-start);
     -webkit-font-smoothing: antialiased;
     overscroll-behavior-y: none;
   }
 }
 
-/* Warm cozy Pixar-inspired background mesh */
+/* Warm cozy background mesh driven by admin design settings */
 .vibey-bg {
   background:
-    radial-gradient(circle at 50% 24%, rgba(255, 224, 184, 0.72) 0%, rgba(255, 247, 238, 0) 58%),
-    radial-gradient(circle at 85% 82%, rgba(250, 204, 150, 0.35) 0%, transparent 50%),
-    linear-gradient(168deg, #fff9f2 0%, #ffe9d5 52%, #f5d8be 100%);
+    radial-gradient(circle at 50% 24%, color-mix(in srgb, var(--vibey-accent) 18%, transparent) 0%, transparent 58%),
+    radial-gradient(circle at 85% 82%, color-mix(in srgb, var(--vibey-accent) 12%, transparent) 0%, transparent 50%),
+    linear-gradient(168deg, var(--vibey-bg-start) 0%, var(--vibey-bg-mid) 52%, var(--vibey-bg-end) 100%);
+}
+
+.vibey-header-bar {
+  background-color: color-mix(in srgb, var(--vibey-header-bg) 78%, transparent);
+  border-color: var(--vibey-border);
+}
+
+.vibey-card-surface {
+  background-color: color-mix(in srgb, var(--vibey-surface-bg) 82%, transparent);
+  border-color: var(--vibey-border);
+  border-radius: var(--vibey-radius);
 }
 
 /* Subtle bottom feather mask for bust expression crops */

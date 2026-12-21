@@ -1,161 +1,121 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  Activity,
   CheckCircle2,
-  Cpu,
+  Copy,
   Eye,
   EyeOff,
   Lock,
-  Plug,
-  PlugZap,
-  RefreshCw,
-  Settings,
+  Palette,
+  Plus,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Trash2,
+  Type,
   Unlock,
-  Unplug,
-  Usb,
-  Volume2,
-  VolumeX,
-  Wifi,
-  WifiOff,
+  Upload,
   X,
-  Zap,
 } from 'lucide-react';
+import {
+  mergeSiteConfig,
+  SITE_THEME_PRESETS,
+} from '../data/siteConfig';
 import type {
-  HardwareDeviceInfo,
   Language,
-  SerialConnectionStatus,
-  SerialPortOption,
+  SiteAvatarStyle,
+  SiteCardRadius,
+  SiteConfig,
+  SiteFontStyle,
+  SiteThemeColors,
+  SiteThemePreset,
 } from '../types';
-import {
-  pingWirelessDevice,
-  setWirelessSpeakerVolume,
-  speakOnWirelessDevice,
-} from '../utils/hardwareBridge';
-import {
-  connectSerialDevice,
-  disconnectSerialDevice,
-  fetchSerialPorts,
-  pingSerialDevice,
-  setSerialAutoConnect,
-} from '../utils/serialBridge';
 
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
   language: Language;
-  onChangeLanguage: (lang: Language) => void;
-  isMuted: boolean;
-  onToggleMute: () => void;
-  serialStatus: SerialConnectionStatus | null;
-  onSerialStatusChange: (status: SerialConnectionStatus) => void;
-  wirelessDevice: HardwareDeviceInfo | null;
-  wirelessConnected: boolean;
-  onRefreshWireless: () => void;
+  siteConfig: SiteConfig;
+  persistentStoreConfigured: boolean;
+  onSaveSiteConfig: (nextConfig: SiteConfig, password: string) => Promise<{
+    config: SiteConfig;
+    persistentStoreConfigured: boolean;
+  }>;
+  onResetSiteConfig: (password: string) => Promise<SiteConfig>;
+  onPreviewConfig: (draftConfig: SiteConfig) => void;
 }
 
-const BAUD_OPTIONS = [115200, 230400, 460800, 921600, 57600, 9600];
-const SETTINGS_UNLOCK_KEY = 'vibey_settings_unlocked';
-const WS_URL_STORAGE_KEY = 'vibey_ws_server_url';
+const SETTINGS_UNLOCK_KEY = 'vibey_admin_pw_v1';
+
+const COLOR_FIELDS: Array<{ key: keyof SiteThemeColors; label: string }> = [
+  { key: 'bgStart', label: 'Background Top' },
+  { key: 'bgMid', label: 'Background Middle' },
+  { key: 'bgEnd', label: 'Background Bottom' },
+  { key: 'headerBg', label: 'Header Bar' },
+  { key: 'surfaceBg', label: 'Card Surface' },
+  { key: 'borderColor', label: 'Borders' },
+  { key: 'textPrimary', label: 'Primary Text' },
+  { key: 'textSecondary', label: 'Secondary Text' },
+  { key: 'accentPrimary', label: 'Accent / Glow' },
+  { key: 'accentText', label: 'Accent Text' },
+];
 
 export function SettingsModal({
   open,
   onClose,
   language,
-  onChangeLanguage,
-  isMuted,
-  onToggleMute,
-  serialStatus,
-  onSerialStatusChange,
-  wirelessDevice,
-  wirelessConnected,
-  onRefreshWireless,
+  siteConfig,
+  persistentStoreConfigured,
+  onSaveSiteConfig,
+  onResetSiteConfig,
+  onPreviewConfig,
 }: SettingsModalProps) {
   const isMl = language === 'ml';
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
+  const [unlockedPassword, setUnlockedPassword] = useState<string>(() => {
     try {
-      return typeof window !== 'undefined' && sessionStorage.getItem(SETTINGS_UNLOCK_KEY) === '1';
+      return typeof window !== 'undefined' ? sessionStorage.getItem(SETTINGS_UNLOCK_KEY) || '' : '';
     } catch {
-      return false;
+      return '';
     }
   });
+  const isUnlocked = Boolean(unlockedPassword);
+
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [verifyingPassword, setVerifyingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [ports, setPorts] = useState<SerialPortOption[]>([]);
-  const [selectedPort, setSelectedPort] = useState<string>('');
-  const [baudRate, setBaudRate] = useState<number>(115200);
-  const [loadingPorts, setLoadingPorts] = useState(false);
-  const [busyAction, setBusyAction] = useState<'connect' | 'disconnect' | 'ping' | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [pingSuccess, setPingSuccess] = useState(false);
-  const [connectionMode, setConnectionMode] = useState<'wireless' | 'usb'>('usb');
-  const [wsServerUrl, setWsServerUrl] = useState<string>(() => {
-    try {
-      const saved = localStorage.getItem(WS_URL_STORAGE_KEY);
-      if (!saved || saved === 'http://localhost:3001') {
-        return 'https://vibey-clbg.onrender.com';
-      }
-      return saved;
-    } catch {
-      return 'https://vibey-clbg.onrender.com';
-    }
-  });
-  const [wsHealthResult, setWsHealthResult] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
-  const [checkingWs, setCheckingWs] = useState(false);
-  const [speakerVolume, setSpeakerVolume] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem('vibey_esp32_volume'));
-      if (Number.isFinite(saved) && saved >= 0 && saved <= 100) return Math.round(saved);
-    } catch {
-      // Ignore storage error
-    }
-    return 100;
-  });
-  const [volumeStatus, setVolumeStatus] = useState<string | null>(null);
-  const [testingSpeaker, setTestingSpeaker] = useState(false);
 
-  const loadPorts = async () => {
-    setLoadingPorts(true);
-    try {
-      const list = await fetchSerialPorts();
-      setPorts(list);
-      if (list.length > 0) {
-        const preferred =
-          (serialStatus?.port && list.find((p) => p.path === serialStatus.port)) ||
-          list.find((p) => p.path === 'COM9') ||
-          list.find((p) => p.isLikelyEsp32) ||
-          list[0];
-        if (preferred && (!selectedPort || !list.some((p) => p.path === selectedPort))) {
-          setSelectedPort(preferred.path);
-        }
-      }
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to scan COM ports.');
-    } finally {
-      setLoadingPorts(false);
-    }
-  };
+  const [activeTab, setActiveTab] = useState<'design' | 'texts'>('design');
+  const [editLang, setEditLang] = useState<Language>(language);
+  const [draft, setDraft] = useState<SiteConfig>(siteConfig);
+  const [saving, setSaving] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showImportBox, setShowImportBox] = useState(false);
+  const [importJsonText, setImportJsonText] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setActionError(null);
+    setDraft(siteConfig);
+    setEditLang(language);
+    setStatusMessage(null);
     setPasswordError(null);
-    setPingSuccess(false);
-    if (!isUnlocked) return;
-    if (serialStatus?.port) {
-      setSelectedPort(serialStatus.port);
-    }
-    if (serialStatus?.connected && serialStatus?.baudRate) {
-      setBaudRate(serialStatus.baudRate);
-    }
-    void loadPorts();
-  }, [open, isUnlocked]);
+    setShowImportBox(false);
+  }, [open, siteConfig, language]);
 
   if (!open) return null;
+
+  const updateDraft = (updater: (prev: SiteConfig) => SiteConfig) => {
+    setDraft((prev) => {
+      const next = updater(prev);
+      onPreviewConfig(next);
+      return next;
+    });
+  };
+
+  const handleClose = () => {
+    // Restore committed config if user closed without saving
+    onPreviewConfig(siteConfig);
+    onClose();
+  };
 
   const handleUnlockSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -171,17 +131,17 @@ export function SettingsModal({
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         setPasswordError(
-          isMl ? 'പാസ്‌വേഡ് തെറ്റാണ്. വീണ്ടും ശ്രമിക്കൂ.' : data.error || 'Incorrect password.'
+          isMl ? 'പാസ്‌വേഡ് തെറ്റാണ്. വീണ്ടും ശ്രമിക്കൂ.' : data.error || 'Incorrect admin password.'
         );
         return;
       }
       try {
-        sessionStorage.setItem(SETTINGS_UNLOCK_KEY, '1');
+        sessionStorage.setItem(SETTINGS_UNLOCK_KEY, passwordInput);
       } catch {
-        // Ignore storage restrictions
+        // Ignore storage error
       }
+      setUnlockedPassword(passwordInput);
       setPasswordInput('');
-      setIsUnlocked(true);
     } catch {
       setPasswordError(isMl ? 'പരിശോധിക്കാൻ കഴിഞ്ഞില്ല.' : 'Could not verify password.');
     } finally {
@@ -189,215 +149,174 @@ export function SettingsModal({
     }
   };
 
-  const handleLockSettings = () => {
+  const handleLock = () => {
     try {
       sessionStorage.removeItem(SETTINGS_UNLOCK_KEY);
     } catch {
       // Ignore
     }
+    setUnlockedPassword('');
     setPasswordInput('');
     setPasswordError(null);
-    setIsUnlocked(false);
+    onPreviewConfig(siteConfig);
   };
 
-  const isConnected = Boolean(serialStatus?.connected);
-  const displayError = actionError || serialStatus?.lastError || null;
+  const handleSelectPreset = (presetKey: Exclude<SiteThemePreset, 'custom'>) => {
+    updateDraft((prev) => ({
+      ...prev,
+      design: {
+        ...prev.design,
+        themePreset: presetKey,
+        colors: { ...SITE_THEME_PRESETS[presetKey].colors },
+      },
+    }));
+  };
 
-  const handleConnect = async () => {
-    setBusyAction('connect');
-    setActionError(null);
-    setPingSuccess(false);
+  const handleColorChange = (key: keyof SiteThemeColors, value: string) => {
+    updateDraft((prev) => ({
+      ...prev,
+      design: {
+        ...prev.design,
+        themePreset: 'custom',
+        colors: {
+          ...prev.design.colors,
+          [key]: value,
+        },
+      },
+    }));
+  };
+
+  const updateLocalizedField = (
+    field:
+      | 'brandName'
+      | 'subtitle'
+      | 'heroBadge'
+      | 'welcomeGreeting'
+      | 'typePlaceholder'
+      | 'dailyReminderTitle'
+      | 'treasuryTitle'
+      | 'treasurySubtitle'
+      | 'emptyHistory'
+      | 'footerCredit',
+    value: string
+  ) => {
+    updateDraft((prev) => ({
+      ...prev,
+      texts: {
+        ...prev.texts,
+        [editLang]: {
+          ...prev.texts[editLang],
+          [field]: value,
+        },
+      },
+    }));
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setStatusMessage(null);
     try {
-      const next = await connectSerialDevice({
-        port: selectedPort || undefined,
-        baudRate,
-        autoConnect: serialStatus?.autoConnect ?? true,
+      const result = await onSaveSiteConfig(draft, unlockedPassword);
+      setDraft(result.config);
+      setStatusMessage({
+        ok: true,
+        text: result.persistentStoreConfigured
+          ? 'Saved & published for all visitors!'
+          : 'Saved on active server & browser. For permanent Vercel DB persistence across cold starts, set KV_REST_API_URL + KV_REST_API_TOKEN or copy JSON into data/siteConfig.json.',
       });
-      onSerialStatusChange(next);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Connection failed.');
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleDisconnect = async () => {
-    setBusyAction('disconnect');
-    setActionError(null);
-    setPingSuccess(false);
-    try {
-      const next = await disconnectSerialDevice();
-      onSerialStatusChange(next);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Disconnect failed.');
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handlePing = async () => {
-    setBusyAction('ping');
-    setActionError(null);
-    setPingSuccess(false);
-    try {
-      const next = await pingSerialDevice();
-      onSerialStatusChange(next);
-      setPingSuccess(true);
-      setTimeout(() => setPingSuccess(false), 2500);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Ping failed.');
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleToggleAutoConnect = async () => {
-    try {
-      const next = await setSerialAutoConnect(!serialStatus?.autoConnect, selectedPort || undefined);
-      onSerialStatusChange(next);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not update auto-connect.');
-    }
-  };
-
-  const handleCheckWsServer = async () => {
-    const trimmed = wsServerUrl.trim().replace(/\/+$/, '');
-    if (!trimmed) return;
-    try {
-      localStorage.setItem(WS_URL_STORAGE_KEY, trimmed);
-    } catch {
-      // Ignore storage error
-    }
-    const httpUrl = trimmed
-      .replace(/^wss:\/\//i, 'https://')
-      .replace(/^ws:\/\//i, 'http://')
-      .replace(/\/ws\/audio$/i, '');
-
-    setCheckingWs(true);
-    setWsHealthResult(null);
-    try {
-      const res = await fetch(`${httpUrl}/health`);
-      if (!res.ok) {
-        setWsHealthResult({ ok: false, message: `Server returned HTTP ${res.status}` });
-        return;
+      const msg = err instanceof Error ? err.message : 'Failed to save changes.';
+      if (msg.toLowerCase().includes('password')) {
+        handleLock();
       }
-      const data = (await res.json()) as {
-        ok?: boolean;
-        clients?: number;
-        tokenConfigured?: boolean;
-        volume?: number;
-      };
-      if (typeof data.volume === 'number' && data.volume >= 0 && data.volume <= 100) {
-        const synced = Math.round(data.volume);
-        setSpeakerVolume(synced);
-        try {
-          localStorage.setItem('vibey_esp32_volume', String(synced));
-        } catch {
-          // Ignore storage error
-        }
-      }
-      setWsHealthResult({
-        ok: Boolean(data.ok),
-        message: data.ok
-          ? `Online · ${data.clients ?? 0} ESP32 client(s) connected · Token ${
-              data.tokenConfigured ? 'configured' : 'missing'
-            }${typeof data.volume === 'number' ? ` · Vol ${Math.round(data.volume)}%` : ''}`
-          : 'Unexpected health response',
-      });
-    } catch {
-      setWsHealthResult({
+      setStatusMessage({ ok: false, text: msg });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReset = async () => {
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      const resetCfg = await onResetSiteConfig(unlockedPassword);
+      setDraft(resetCfg);
+      setStatusMessage({ ok: true, text: 'Restored default Islamic AI design & texts.' });
+    } catch (err) {
+      setStatusMessage({
         ok: false,
-        message: 'Could not reach WebSocket server /health endpoint.',
+        text: err instanceof Error ? err.message : 'Could not reset configuration.',
       });
     } finally {
-      setCheckingWs(false);
+      setSaving(false);
     }
   };
 
-  const applySpeakerVolume = async (nextVol: number) => {
-    const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
-    setSpeakerVolume(clamped);
+  const handleCopyJson = async () => {
     try {
-      localStorage.setItem('vibey_esp32_volume', String(clamped));
+      await navigator.clipboard.writeText(JSON.stringify(draft, null, 2));
+      setStatusMessage({ ok: true, text: 'Copied site configuration JSON to clipboard!' });
     } catch {
-      // Ignore storage error
-    }
-    setVolumeStatus('Syncing...');
-    try {
-      const res = await setWirelessSpeakerVolume(clamped);
-      setVolumeStatus(
-        res.notified && res.notified > 0
-          ? `Live on ESP32 (${res.volume}%)`
-          : `Saved on server (${res.volume}%)`
-      );
-      setTimeout(() => setVolumeStatus(null), 2500);
-    } catch (err) {
-      setVolumeStatus(err instanceof Error ? err.message : 'Volume sync failed');
+      setStatusMessage({ ok: false, text: 'Clipboard copy failed.' });
     }
   };
 
-  const handleTestEsp32Speaker = async () => {
-    setTestingSpeaker(true);
-    setActionError(null);
+  const handleImportJson = () => {
     try {
-      await speakOnWirelessDevice(
-        language === 'ml'
-          ? 'അസ്സലാമു അലൈക്കും! വൈബി സ്പീക്കർ ഇപ്പോൾ വ്യക്തമായി കേൾക്കാം.'
-          : 'Assalamu alaikum! Vibey speaker volume test is loud and clear.',
-        language
-      );
-      setVolumeStatus('Test audio sent to ESP32!');
-      setTimeout(() => setVolumeStatus(null), 3000);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Speaker test failed.');
-    } finally {
-      setTestingSpeaker(false);
-    }
-  };
-
-  const handleWirelessFlash = async () => {
-    setPingSuccess(false);
-    try {
-      await pingWirelessDevice();
-      setPingSuccess(true);
-      setTimeout(() => setPingSuccess(false), 2500);
+      const parsed = JSON.parse(importJsonText);
+      const merged = mergeSiteConfig(parsed);
+      setDraft(merged);
+      onPreviewConfig(merged);
+      setShowImportBox(false);
+      setImportJsonText('');
+      setStatusMessage({ ok: true, text: 'Imported configuration preview! Click Save & Publish to apply.' });
     } catch {
-      setActionError('Failed to send wireless flash signal.');
+      setStatusMessage({ ok: false, text: 'Invalid JSON configuration.' });
     }
   };
+
+  const currentTexts = draft.texts[editLang];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#2d1a0d]/45 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2f1a0d]/45 backdrop-blur-sm p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
-      aria-label={isMl ? 'ക്രമീകരണങ്ങൾ' : 'Vibey Settings'}
+      aria-label={isMl ? 'അഡ്മിൻ സ്റ്റുഡിയോ' : 'Admin Design & Text Studio'}
     >
-      <div className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-3xl bg-[#fffaf3] border border-[#ebd2bc] shadow-[0_24px_60px_rgba(75,46,27,0.22)] overflow-hidden text-[#4b2e1b]">
+      <button
+        type="button"
+        onClick={handleClose}
+        aria-label={isMl ? 'അടയ്ക്കുക' : 'Close'}
+        className="absolute inset-0 cursor-default"
+      />
+
+      <div className="relative z-10 w-full max-w-3xl max-h-[90vh] bg-[#fffaf4] rounded-3xl border border-[#ebd2bc] shadow-2xl flex flex-col overflow-hidden text-[#4b2e1b]">
         {/* Header */}
-        <div className="shrink-0 px-5 py-4 border-b border-[#edd9c5] bg-white/75 flex items-center justify-between gap-3">
+        <div className="shrink-0 px-5 py-4 border-b border-[#f0dcc9] flex items-center justify-between bg-white/85">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-amber-100 border border-amber-300/70 flex items-center justify-center text-amber-800">
-              <Settings className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-700">
+              <Sparkles className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-extrabold leading-tight">
-                {isMl ? 'വൈബി ക്രമീകരണങ്ങൾ' : 'Vibey Settings & Physical Device'}
+                {isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് സ്റ്റുഡിയോ' : 'Admin Design & Text Studio'}
               </h2>
-              <p className="text-xs text-[#7c553b]">
+              <p className="text-xs text-[#855c42] font-medium">
                 {isMl
-                  ? 'നിങ്ങളുടെ ESP32 ഉപകരണവും ആപ്പും നിയന്ത്രിക്കുക'
-                  : 'Connect your DOIT ESP32 DEVKIT V1 & configure preferences'}
+                  ? 'വെബ്സൈറ്റ് നിറങ്ങളും ടെക്സ്റ്റുകളും തത്സമയം എഡിറ്റ് ചെയ്യാം'
+                  : 'Customize Vibey themes, layout & texts for vibeey.vercel.app'}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex items-center gap-1.5">
             {isUnlocked && (
               <button
                 type="button"
-                onClick={handleLockSettings}
-                title={isMl ? 'സെറ്റിംഗ്സ് ലോക്ക് ചെയ്യുക' : 'Lock settings'}
-                className="px-3 py-1.5 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] border border-[#e6ccb3] text-xs font-extrabold text-[#6e452b] flex items-center gap-1.5 cursor-pointer"
+                onClick={handleLock}
+                title="Lock Admin Studio"
+                className="px-2.5 py-1.5 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] border border-[#e6ccb3] text-[11px] font-bold text-[#613f29] flex items-center gap-1 cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" />
                 <span>{isMl ? 'ലോക്ക്' : 'Lock'}</span>
@@ -405,54 +324,51 @@ export function SettingsModal({
             )}
             <button
               type="button"
-              onClick={onClose}
-              aria-label="Close settings"
-              className="w-9 h-9 rounded-full bg-white hover:bg-[#f6e8d9] border border-[#e6ccb3] flex items-center justify-center text-[#6e452b] cursor-pointer"
+              onClick={handleClose}
+              aria-label={isMl ? 'അടയ്ക്കുക' : 'Close'}
+              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-[#7a5035] hover:bg-amber-100/70 transition-colors cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Scrollable Content */}
         {!isUnlocked ? (
-          <form onSubmit={handleUnlockSubmit} className="p-6 sm:p-8 space-y-4">
-            <div className="flex flex-col items-center text-center space-y-2">
-              <div className="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-300/80 flex items-center justify-center text-amber-800">
-                <Lock className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-extrabold">
-                {isMl ? 'ക്രമീകരണങ്ങൾ ലോക്ക് ചെയ്തിരിക്കുന്നു' : 'Settings Locked'}
-              </h3>
-              <p className="text-xs text-[#7c553b] max-w-sm">
-                {isMl
-                  ? 'തുടരാൻ വൈബി സെറ്റിംഗ്സ് പാസ്‌വേഡ് നൽകുക.'
-                  : 'Enter the Vibey settings password to access device connections and preferences.'}
-              </p>
+          <form onSubmit={handleUnlockSubmit} className="p-6 sm:p-8 flex flex-col items-center text-center">
+            <div className="w-14 h-14 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-700 mb-4 shadow-xs">
+              <Lock className="w-7 h-7" />
             </div>
+            <h3 className="text-lg font-extrabold text-[#4b2e1b]">
+              {isMl ? 'അഡ്മിൻ ലോഗിൻ' : 'Admin Studio Locked'}
+            </h3>
+            <p className="text-xs sm:text-sm text-[#7c553b] mt-1 max-w-sm leading-relaxed">
+              {isMl
+                ? 'സൈറ്റിന്റെ ഡിസൈനുകളും ടെക്സ്റ്റുകളും മാറ്റാൻ അഡ്മിൻ പാസ്‌വേഡ് നൽകുക.'
+                : 'Enter the admin password to edit site designs, colors, themes, and texts.'}
+            </p>
 
-            <div className="max-w-sm mx-auto space-y-3">
+            <div className="w-full max-w-xs mt-5 space-y-3">
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
-                  placeholder={isMl ? 'പാസ്‌വേഡ് നൽകുക' : 'Enter settings password'}
+                  placeholder={isMl ? 'പാസ്‌വേഡ് നൽകുക...' : 'Enter admin password...'}
                   autoFocus
-                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-white border border-[#e2c6ab] text-sm font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  className="w-full pl-4 pr-10 py-2.5 rounded-xl bg-white border border-[#e2c6ab] text-sm font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword((s) => !s)}
+                  onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8b6246] hover:text-[#4b2e1b] p-1 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8b6246] hover:text-[#4b2e1b] cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
 
               {passwordError && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800 text-center">
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
                   {passwordError}
                 </div>
               )}
@@ -460,7 +376,7 @@ export function SettingsModal({
               <button
                 type="submit"
                 disabled={!passwordInput.trim() || verifyingPassword}
-                className="w-full py-2.5 rounded-full bg-amber-400 hover:bg-amber-500 text-[#4b2e1b] text-xs font-extrabold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl bg-[#6e452b] hover:bg-[#57351f] text-white text-sm font-extrabold flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
               >
                 <Unlock className="w-4 h-4" />
                 <span>
@@ -470,516 +386,594 @@ export function SettingsModal({
                       : 'Verifying...'
                     : isMl
                       ? 'അൺലോക്ക് ചെയ്യുക'
-                      : 'Unlock Settings'}
+                      : 'Unlock Admin Studio'}
                 </span>
               </button>
             </div>
           </form>
         ) : (
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-          {/* Physical Model Status Card */}
-          <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 shadow-xs space-y-4">
-            {/* Mode Switcher: Wireless vs USB */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#f3e3d3]">
+          <>
+            {/* Admin Studio Tab Bar */}
+            <div className="shrink-0 px-5 pt-3 pb-2 border-b border-[#f3e3d3] bg-white/60 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3]">
                 <button
                   type="button"
-                  onClick={() => setConnectionMode('wireless')}
-                  className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full flex items-center gap-1.5 transition-all cursor-pointer ${
-                    connectionMode === 'wireless'
+                  onClick={() => setActiveTab('design')}
+                  className={`px-4 py-1.5 text-xs font-extrabold rounded-full flex items-center gap-1.5 cursor-pointer transition-all ${
+                    activeTab === 'design'
                       ? 'bg-white text-[#4b2e1b] shadow-xs'
                       : 'text-[#7c553b] hover:text-[#4b2e1b]'
                   }`}
                 >
-                  <Wifi className="w-3.5 h-3.5" />
-                  <span>{isMl ? 'വയർലെസ് (Wi-Fi)' : 'Wireless (Wi-Fi / WS)'}</span>
+                  <Palette className="w-3.5 h-3.5" />
+                  <span>{isMl ? 'ഡിസൈൻ & തീം' : 'Design & Theme'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setConnectionMode('usb')}
-                  className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full flex items-center gap-1.5 transition-all cursor-pointer ${
-                    connectionMode === 'usb'
+                  onClick={() => setActiveTab('texts')}
+                  className={`px-4 py-1.5 text-xs font-extrabold rounded-full flex items-center gap-1.5 cursor-pointer transition-all ${
+                    activeTab === 'texts'
                       ? 'bg-white text-[#4b2e1b] shadow-xs'
                       : 'text-[#7c553b] hover:text-[#4b2e1b]'
                   }`}
                 >
-                  <Usb className="w-3.5 h-3.5" />
-                  <span>{isMl ? 'USB കേബിൾ' : 'USB Cable (COM)'}</span>
+                  <Type className="w-3.5 h-3.5" />
+                  <span>{isMl ? 'ടെക്സ്റ്റുകൾ & ഉള്ളടക്കം' : 'Texts & Content'}</span>
                 </button>
               </div>
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
-                  wirelessConnected || isConnected
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                    : 'bg-amber-50 text-amber-800 border border-amber-200'
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    wirelessConnected || isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'
-                  }`}
-                />
-                {wirelessConnected
-                  ? `Wireless Online (${wirelessDevice?.deviceId || 'ESP32'})`
-                  : isConnected
-                    ? `USB Connected (${serialStatus?.port})`
-                    : isMl
-                      ? 'കണക്റ്റഡ് അല്ല'
-                      : 'Not Connected'}
-              </span>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyJson()}
+                  className="px-2.5 py-1.5 rounded-full bg-white hover:bg-[#faf1e6] border border-[#e2c6ab] text-[11px] font-bold text-[#613f29] flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>Export JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowImportBox((v) => !v)}
+                  className="px-2.5 py-1.5 rounded-full bg-white hover:bg-[#faf1e6] border border-[#e2c6ab] text-[11px] font-bold text-[#613f29] flex items-center gap-1 cursor-pointer"
+                >
+                  <Upload className="w-3 h-3" />
+                  <span>Import JSON</span>
+                </button>
+              </div>
             </div>
 
-            {connectionMode === 'wireless' ? (
-              <div className="space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                        wirelessConnected
-                          ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                          : 'bg-amber-50 text-amber-700 border border-amber-200'
-                      }`}
-                    >
-                      {wirelessConnected ? <Wifi className="w-5 h-5" /> : <WifiOff className="w-5 h-5" />}
-                    </div>
-                    <div>
-                      <div className="text-sm font-extrabold">
-                        {isMl ? 'വയർലെസ് Vibey റോബോട്ട്' : 'Wireless Vibey Robot (Wi-Fi / WebSocket)'}
-                      </div>
-                      <p className="text-xs text-[#7c553b]">
-                        {wirelessConnected
-                          ? `${wirelessDevice?.deviceId || 'vibey-robo-01'}${
-                              wirelessDevice?.firmware ? ` · FW v${wirelessDevice.firmware}` : ''
-                            } · Active`
-                          : 'Power on your ESP32 on the same Wi-Fi or point it to your live server URL'}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onRefreshWireless}
-                    className="px-3 py-1.5 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] border border-[#e6ccb3] text-xs font-bold text-[#613f29] flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>{isMl ? 'പുതുക്കുക' : 'Refresh'}</span>
-                  </button>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-extrabold uppercase tracking-wide text-[#8b6246] mb-1">
-                    WebSocket Audio Server URL (Render / Railway / Local)
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={wsServerUrl}
-                      onChange={(e) => setWsServerUrl(e.target.value)}
-                      placeholder="https://vibey-ws-audio.onrender.com or http://localhost:3001"
-                      className="flex-1 px-3 py-2 rounded-xl bg-[#fffaf3] border border-[#e2c6ab] text-xs font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
-                    />
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 vibey-scroll">
+              {showImportBox && (
+                <div className="rounded-2xl bg-white border border-[#e2c6ab] p-3.5 space-y-2">
+                  <textarea
+                    rows={4}
+                    value={importJsonText}
+                    onChange={(e) => setImportJsonText(e.target.value)}
+                    placeholder="Paste exported Vibey SiteConfig JSON here..."
+                    className="w-full rounded-xl bg-[#fffaf3] border border-[#e2c6ab] p-2.5 text-xs font-mono text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                  <div className="flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={handleCheckWsServer}
-                      disabled={checkingWs}
-                      className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#4b2e1b] text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      onClick={() => setShowImportBox(false)}
+                      className="px-3 py-1 rounded-full text-xs font-bold text-[#7c553b] hover:bg-[#faf1e6] cursor-pointer"
                     >
-                      {checkingWs ? 'Checking...' : 'Check Wireless Server'}
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleImportJson}
+                      className="px-3 py-1 rounded-full bg-amber-400 text-[#4b2e1b] text-xs font-extrabold cursor-pointer"
+                    >
+                      Apply JSON
                     </button>
                   </div>
                 </div>
+              )}
 
-                {wsHealthResult && (
-                  <div
-                    className={`rounded-xl px-3 py-2 text-xs font-semibold border ${
-                      wsHealthResult.ok
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : 'bg-rose-50 border-rose-200 text-rose-800'
-                    }`}
-                  >
-                    {wsHealthResult.message}
-                  </div>
-                )}
-
-                <div className="rounded-xl bg-[#fffaf3] border border-[#e6ccb3] p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-[11px] font-extrabold uppercase tracking-wide text-[#8b6246] flex items-center gap-1.5">
-                      {speakerVolume === 0 ? (
-                        <VolumeX className="w-3.5 h-3.5 text-rose-600" />
-                      ) : (
-                        <Volume2 className="w-3.5 h-3.5 text-amber-600" />
+              {activeTab === 'design' ? (
+                <>
+                  {/* Theme Presets */}
+                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-3">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#8b6246]">
+                      Theme Presets
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {(Object.keys(SITE_THEME_PRESETS) as Array<Exclude<SiteThemePreset, 'custom'>>).map(
+                        (presetKey) => {
+                          const preset = SITE_THEME_PRESETS[presetKey];
+                          const active = draft.design.themePreset === presetKey;
+                          return (
+                            <button
+                              key={presetKey}
+                              type="button"
+                              onClick={() => handleSelectPreset(presetKey)}
+                              className={`text-left rounded-2xl p-3 border transition-all cursor-pointer ${
+                                active
+                                  ? 'border-amber-500 ring-2 ring-amber-300/60 bg-amber-50/40'
+                                  : 'border-[#ebd4be] bg-[#fffaf4] hover:bg-white'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <span className="text-xs font-extrabold text-[#4b2e1b]">
+                                  {preset.name}
+                                </span>
+                                <div className="flex items-center -space-x-1">
+                                  <span
+                                    className="w-4 h-4 rounded-full border border-white shadow-xs"
+                                    style={{ backgroundColor: preset.colors.bgMid }}
+                                  />
+                                  <span
+                                    className="w-4 h-4 rounded-full border border-white shadow-xs"
+                                    style={{ backgroundColor: preset.colors.textPrimary }}
+                                  />
+                                  <span
+                                    className="w-4 h-4 rounded-full border border-white shadow-xs"
+                                    style={{ backgroundColor: preset.colors.accentPrimary }}
+                                  />
+                                </div>
+                              </div>
+                              <p className="text-[11px] text-[#7c553b] leading-snug">
+                                {preset.description}
+                              </p>
+                            </button>
+                          );
+                        }
                       )}
-                      <span>{isMl ? 'ESP32 സ്പീക്കർ ശബ്ദം' : 'ESP32 Speaker Volume'}</span>
-                    </label>
-                    <span className="text-xs font-extrabold text-[#4b2e1b] tabular-nums">
-                      {speakerVolume}%{speakerVolume === 100 ? ' (MAX)' : speakerVolume === 0 ? ' (Muted)' : ''}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={speakerVolume}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setSpeakerVolume(val);
-                    }}
-                    onMouseUp={(e) => void applySpeakerVolume(Number((e.target as HTMLInputElement).value))}
-                    onTouchEnd={(e) => void applySpeakerVolume(Number((e.target as HTMLInputElement).value))}
-                    onKeyUp={(e) => void applySpeakerVolume(Number((e.target as HTMLInputElement).value))}
-                    className="w-full accent-amber-500 cursor-pointer"
-                    aria-label="ESP32 Speaker Volume"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      {[0, 50, 75, 100].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => void applySpeakerVolume(preset)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border cursor-pointer ${
-                            speakerVolume === preset
-                              ? 'bg-amber-400 border-amber-500 text-[#4b2e1b]'
-                              : 'bg-white border-[#e2c6ab] text-[#6e4a31] hover:bg-[#faf1e6]'
-                          }`}
+                    </div>
+                  </section>
+
+                  {/* Custom Palette */}
+                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-3">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#8b6246]">
+                      Custom Palette Colors
+                    </h3>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+                      {COLOR_FIELDS.map(({ key, label }) => (
+                        <label
+                          key={key}
+                          className="rounded-xl bg-[#fffaf4] border border-[#ebd4be] p-2 flex flex-col gap-1.5 cursor-pointer"
                         >
-                          {preset === 0 ? 'Mute' : preset === 100 ? '100% Max' : `${preset}%`}
-                        </button>
+                          <span className="text-[11px] font-bold text-[#6e4a31]">{label}</span>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="color"
+                              value={draft.design.colors[key]}
+                              onChange={(e) => handleColorChange(key, e.target.value)}
+                              className="w-7 h-7 rounded-md border border-[#d9bea6] cursor-pointer bg-transparent"
+                            />
+                            <span className="text-[11px] font-mono font-bold text-[#4b2e1b]">
+                              {draft.design.colors[key]}
+                            </span>
+                          </div>
+                        </label>
                       ))}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleTestEsp32Speaker()}
-                      disabled={testingSpeaker}
-                      className="px-3 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-[11px] font-extrabold text-emerald-800 cursor-pointer disabled:opacity-50"
-                    >
-                      {testingSpeaker ? 'Sending...' : 'Test Loud Voice'}
-                    </button>
-                  </div>
-                  {volumeStatus && (
-                    <p className="text-[11px] font-semibold text-emerald-700">{volumeStatus}</p>
-                  )}
-                  <p className="text-[11px] text-[#8b6246]">
-                    Hardware MAX gain tip: Connect MAX98357A <code className="font-mono font-bold">GAIN</code> to{' '}
-                    <code className="font-mono font-bold">GND</code> for <strong>12 dB</strong> (or through a{' '}
-                    <strong>100 kΩ resistor</strong> to <code className="font-mono font-bold">GND</code> for{' '}
-                    <strong>15 dB MAX</strong>). Floating is only 9 dB.
-                  </p>
-                </div>
+                  </section>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleWirelessFlash}
-                    className="px-3.5 py-2 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] border border-[#e6ccb3] text-xs font-extrabold text-[#5c3a24] flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {pingSuccess ? (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span className="text-emerald-700">Signal Sent!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Zap className="w-3.5 h-3.5 text-amber-600" />
-                        <span>Ping / Flash Wireless LED</span>
-                      </>
-                    )}
-                  </button>
-                  <span className="text-[11px] text-[#8b6246]">
-                    Website Bridge: <code className="font-mono font-bold">{typeof window !== 'undefined' ? window.location.origin : ''}</code>
-                  </span>
-                </div>
-              </div>
-            ) : (
-            <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                    isConnected
-                      ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                      : 'bg-amber-50 text-amber-700 border border-amber-200'
-                  }`}
-                >
-                  {isConnected ? <PlugZap className="w-5 h-5" /> : <WifiOff className="w-5 h-5" />}
-                </div>
-                <div>
-                  <div className="text-sm font-extrabold flex items-center gap-2">
-                    <span>{isMl ? 'ഫിസിക്കൽ മോഡൽ (ESP32)' : 'USB Serial Device'}</span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-                        isConnected
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          : 'bg-rose-50 text-rose-700 border border-rose-200'
-                      }`}
-                    >
-                      <span
-                        className={`w-2 h-2 rounded-full ${
-                          isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-400'
+                  {/* Typography, Character & Layout */}
+                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-4">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#8b6246]">
+                      Typography, Character & Layout
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <span className="block text-[11px] font-bold text-[#7c553b] mb-1.5">
+                          Font Family
+                        </span>
+                        <select
+                          value={draft.design.fontStyle}
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              design: {
+                                ...prev.design,
+                                fontStyle: e.target.value as SiteFontStyle,
+                              },
+                            }))
+                          }
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        >
+                          <option value="nunito">Nunito (Friendly Rounded)</option>
+                          <option value="modern">Plus Jakarta (Clean Modern)</option>
+                          <option value="classic">Amiri + Sans (Islamic Classic)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <span className="block text-[11px] font-bold text-[#7c553b] mb-1.5">
+                          Card Corner Style
+                        </span>
+                        <select
+                          value={draft.design.cardRadius}
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              design: {
+                                ...prev.design,
+                                cardRadius: e.target.value as SiteCardRadius,
+                              },
+                            }))
+                          }
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        >
+                          <option value="soft">Soft Rounded</option>
+                          <option value="pill">Extra Pill</option>
+                          <option value="crisp">Crisp Subtle</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <span className="block text-[11px] font-bold text-[#7c553b] mb-1.5">
+                          Vibey Character Mode
+                        </span>
+                        <select
+                          value={draft.design.avatarStyle}
+                          onChange={(e) =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              design: {
+                                ...prev.design,
+                                avatarStyle: e.target.value as SiteAvatarStyle,
+                              },
+                            }))
+                          }
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        >
+                          <option value="3d">Interactive 3D Stage</option>
+                          <option value="illustrated">Illustrated 2D Stage</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      {(
+                        [
+                          ['showHeroBadge', 'Show Islamic AI Badge above Vibey'],
+                          ['showDailyReminder', 'Show Daily Islamic Reminder Card'],
+                          ['showStudyLibrary', 'Show Islamic Study Library Button'],
+                          ['showFooterCredit', 'Show Footer Credits'],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <label
+                          key={field}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-[#fffaf4] border border-[#ebd4be] px-3 py-2 cursor-pointer"
+                        >
+                          <span className="text-xs font-bold text-[#4b2e1b]">{label}</span>
+                          <input
+                            type="checkbox"
+                            checked={draft.design[field]}
+                            onChange={(e) =>
+                              updateDraft((prev) => ({
+                                ...prev,
+                                design: {
+                                  ...prev.design,
+                                  [field]: e.target.checked,
+                                },
+                              }))
+                            }
+                            className="w-4 h-4 accent-amber-500 cursor-pointer"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </section>
+                </>
+              ) : (
+                <>
+                  {/* Language Switch for Text Editing */}
+                  <div className="flex items-center justify-between gap-2 rounded-2xl bg-white border border-[#ebd4be] p-3">
+                    <span className="text-xs font-extrabold text-[#6e4a31]">
+                      Editing Language Copy:
+                    </span>
+                    <div className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3]">
+                      <button
+                        type="button"
+                        onClick={() => setEditLang('en')}
+                        className={`px-3.5 py-1 text-xs font-extrabold rounded-full cursor-pointer ${
+                          editLang === 'en' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
                         }`}
+                      >
+                        English
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditLang('ml')}
+                        className={`px-3.5 py-1 text-xs font-extrabold rounded-full cursor-pointer ${
+                          editLang === 'ml' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+                        }`}
+                      >
+                        മലയാളം
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Site Text Fields */}
+                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
+                          Site Brand Name
+                        </label>
+                        <input
+                          type="text"
+                          value={currentTexts.brandName}
+                          onChange={(e) => updateLocalizedField('brandName', e.target.value)}
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
+                          Header Subtitle
+                        </label>
+                        <input
+                          type="text"
+                          value={currentTexts.subtitle}
+                          onChange={(e) => updateLocalizedField('subtitle', e.target.value)}
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
+                          Hero Badge Text
+                        </label>
+                        <input
+                          type="text"
+                          value={currentTexts.heroBadge}
+                          onChange={(e) => updateLocalizedField('heroBadge', e.target.value)}
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
+                          Daily Reminder Title
+                        </label>
+                        <input
+                          type="text"
+                          value={currentTexts.dailyReminderTitle}
+                          onChange={(e) => updateLocalizedField('dailyReminderTitle', e.target.value)}
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
+                          Treasury Title
+                        </label>
+                        <input
+                          type="text"
+                          value={currentTexts.treasuryTitle}
+                          onChange={(e) => updateLocalizedField('treasuryTitle', e.target.value)}
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
+                          Input Box Placeholder
+                        </label>
+                        <input
+                          type="text"
+                          value={currentTexts.typePlaceholder}
+                          onChange={(e) => updateLocalizedField('typePlaceholder', e.target.value)}
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
+                        Initial Welcome Greeting Bubble
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={currentTexts.welcomeGreeting}
+                        onChange={(e) => updateLocalizedField('welcomeGreeting', e.target.value)}
+                        className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
                       />
-                      {isConnected
-                        ? isMl
-                          ? 'കണക്റ്റഡ്'
-                          : 'Connected'
-                        : isMl
-                          ? 'കണക്റ്റഡ് അല്ല'
-                          : 'Not Connected'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#7c553b] mt-0.5">
-                    {isConnected
-                      ? `${serialStatus?.port} · ${serialStatus?.baudRate ?? 115200} baud${
-                          serialStatus?.device?.firmware
-                            ? ` · FW v${serialStatus.device.firmware}`
-                            : ''
-                        }`
-                      : isMl
-                        ? 'USB കേബിൾ വഴി DOIT ESP32 DEVKIT V1 ബന്ധിപ്പിക്കുക'
-                        : 'Select your USB port (COM9 / COM5) and click Connect'}
-                  </p>
-                </div>
-              </div>
+                    </div>
 
-              <button
-                type="button"
-                onClick={loadPorts}
-                disabled={loadingPorts}
-                className="px-3 py-1.5 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] border border-[#e6ccb3] text-xs font-bold text-[#613f29] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loadingPorts ? 'animate-spin' : ''}`} />
-                <span>{isMl ? 'പോർട്ടുകൾ തിരയുക' : 'Refresh Ports'}</span>
-              </button>
-            </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
+                          Empty Chat History Text
+                        </label>
+                        <input
+                          type="text"
+                          value={currentTexts.emptyHistory}
+                          onChange={(e) => updateLocalizedField('emptyHistory', e.target.value)}
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#7c553b] mb-1">
+                          Footer Credit Text
+                        </label>
+                        <input
+                          type="text"
+                          value={currentTexts.footerCredit}
+                          onChange={(e) => updateLocalizedField('footerCredit', e.target.value)}
+                          className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-bold text-[#4b2e1b]"
+                        />
+                      </div>
+                    </div>
+                  </section>
 
-            {/* Port & Baud Rate Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-extrabold uppercase tracking-wide text-[#8b6246] mb-1">
-                  {isMl ? 'സീരിയൽ പോർട്ട് (COM Port)' : 'USB Serial Port'}
-                </label>
-                <select
-                  value={selectedPort}
-                  onChange={(e) => setSelectedPort(e.target.value)}
-                  disabled={isConnected}
-                  className="w-full px-3 py-2 rounded-xl bg-[#fffaf3] border border-[#e2c6ab] text-xs font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-60"
-                >
-                  {ports.length === 0 ? (
-                    <option value="">No USB serial ports detected</option>
-                  ) : (
-                    ports.map((p) => (
-                      <option key={p.path} value={p.path}>
-                        {p.path}
-                        {p.chipLabel ? ` — ${p.chipLabel}` : ''}
-                        {p.friendlyName && !p.chipLabel ? ` — ${p.friendlyName}` : ''}
-                        {p.isLikelyEsp32 ? ' ★' : ''}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
+                  {/* Quick Suggestion Chips Editor */}
+                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#8b6246]">
+                        Quick Suggestion Chips ({editLang.toUpperCase()})
+                      </h3>
+                      {currentTexts.suggestionChips.length < 8 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft((prev) => ({
+                              ...prev,
+                              texts: {
+                                ...prev.texts,
+                                [editLang]: {
+                                  ...prev.texts[editLang],
+                                  suggestionChips: [
+                                    ...prev.texts[editLang].suggestionChips,
+                                    { label: 'New Topic', prompt: 'Share a useful Islamic reminder.' },
+                                  ],
+                                },
+                              },
+                            }))
+                          }
+                          className="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-[#5c3a24] text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Add Chip</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      {currentTexts.suggestionChips.map((chip, idx) => (
+                        <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                          <input
+                            type="text"
+                            value={chip.label}
+                            onChange={(e) =>
+                              updateDraft((prev) => {
+                                const chips = [...prev.texts[editLang].suggestionChips];
+                                chips[idx] = { ...chips[idx], label: e.target.value };
+                                return {
+                                  ...prev,
+                                  texts: {
+                                    ...prev.texts,
+                                    [editLang]: { ...prev.texts[editLang], suggestionChips: chips },
+                                  },
+                                };
+                              })
+                            }
+                            placeholder="Button Label"
+                            className="sm:col-span-4 rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-2.5 py-1.5 text-xs font-bold text-[#4b2e1b]"
+                          />
+                          <input
+                            type="text"
+                            value={chip.prompt}
+                            onChange={(e) =>
+                              updateDraft((prev) => {
+                                const chips = [...prev.texts[editLang].suggestionChips];
+                                chips[idx] = { ...chips[idx], prompt: e.target.value };
+                                return {
+                                  ...prev,
+                                  texts: {
+                                    ...prev.texts,
+                                    [editLang]: { ...prev.texts[editLang], suggestionChips: chips },
+                                  },
+                                };
+                              })
+                            }
+                            placeholder="Prompt sent to Vibey"
+                            className="sm:col-span-7 rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-2.5 py-1.5 text-xs font-semibold text-[#4b2e1b]"
+                          />
+                          <button
+                            type="button"
+                            disabled={currentTexts.suggestionChips.length <= 1}
+                            onClick={() =>
+                              updateDraft((prev) => {
+                                const chips = prev.texts[editLang].suggestionChips.filter(
+                                  (_, i) => i !== idx
+                                );
+                                return {
+                                  ...prev,
+                                  texts: {
+                                    ...prev.texts,
+                                    [editLang]: { ...prev.texts[editLang], suggestionChips: chips },
+                                  },
+                                };
+                              })
+                            }
+                            aria-label="Remove chip"
+                            className="sm:col-span-1 min-h-[32px] flex items-center justify-center rounded-xl text-rose-600 hover:bg-rose-50 disabled:opacity-30 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
 
-              <div>
-                <label className="block text-[11px] font-extrabold uppercase tracking-wide text-[#8b6246] mb-1">
-                  Baud Rate
-                </label>
-                <select
-                  value={baudRate}
-                  onChange={(e) => setBaudRate(Number(e.target.value))}
-                  disabled={isConnected}
-                  className="w-full px-3 py-2 rounded-xl bg-[#fffaf3] border border-[#e2c6ab] text-xs font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-60"
-                >
-                  {BAUD_OPTIONS.map((rate) => (
-                    <option key={rate} value={rate}>
-                      {rate} {rate === 115200 ? '(Default)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Connect / Disconnect / Test Actions */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                {!isConnected ? (
-                  <button
-                    type="button"
-                    onClick={handleConnect}
-                    disabled={busyAction === 'connect' || ports.length === 0}
-                    className="px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-500 text-[#4b2e1b] text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <Plug className="w-3.5 h-3.5" />
-                    <span>
-                      {busyAction === 'connect'
-                        ? isMl
-                          ? 'ബന്ധിപ്പിക്കുന്നു...'
-                          : 'Connecting...'
-                        : isMl
-                          ? 'ഉപകരണം ബന്ധിപ്പിക്കുക'
-                          : 'Connect Device'}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleDisconnect}
-                    disabled={busyAction === 'disconnect'}
-                    className="px-4 py-2 rounded-full bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-800 text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <Unplug className="w-3.5 h-3.5" />
-                    <span>{isMl ? 'വിച്ഛേദിക്കുക' : 'Disconnect'}</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handlePing}
-                  disabled={!isConnected || busyAction === 'ping'}
-                  className="px-3.5 py-2 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] border border-[#e6ccb3] text-xs font-extrabold text-[#5c3a24] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
-                >
-                  {pingSuccess ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      <span className="text-emerald-700">LED Flashed!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Zap className="w-3.5 h-3.5 text-amber-600" />
-                      <span>{isMl ? 'ടെസ്റ്റ് (Ping)' : 'Test / Flash LED'}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <label className="inline-flex items-center gap-2 text-xs font-bold text-[#613f29] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={Boolean(serialStatus?.autoConnect)}
-                  onChange={handleToggleAutoConnect}
-                  className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
-                />
-                <span>{isMl ? 'ഓട്ടോ-കണക്റ്റ്' : 'Auto-connect'}</span>
-              </label>
-            </div>
-
-            {displayError && (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
-                {displayError}
-              </div>
-            )}
-
-            {/* Recent Serial Logs */}
-            {serialStatus?.recentLogs && serialStatus.recentLogs.length > 0 && (
-              <div className="rounded-xl bg-[#2d1e14] text-[#f7e7d4] p-2.5 text-[11px] font-mono max-h-28 overflow-y-auto space-y-0.5">
-                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-amber-300/80 mb-1">
-                  <Activity className="w-3 h-3" />
-                  <span>Serial Monitor Log</span>
-                </div>
-                {serialStatus.recentLogs.slice(-8).map((entry, idx) => (
-                  <div key={`${entry.timestamp}-${idx}`} className="truncate">
-                    <span
-                      className={
-                        entry.direction === 'error'
-                          ? 'text-rose-300'
-                          : entry.direction === 'in'
-                            ? 'text-emerald-300'
-                            : entry.direction === 'out'
-                              ? 'text-amber-300'
-                              : 'text-sky-300'
+                  {/* Custom AI Assistant Persona Guidance */}
+                  <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-2">
+                    <label className="block text-xs font-extrabold uppercase tracking-wide text-[#8b6246]">
+                      Islamic AI Assistant Custom Context (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={draft.assistant.customPersonaNote}
+                      onChange={(e) =>
+                        updateDraft((prev) => ({
+                          ...prev,
+                          assistant: {
+                            ...prev.assistant,
+                            customPersonaNote: e.target.value,
+                          },
+                        }))
                       }
-                    >
-                      [{entry.direction.toUpperCase()}]
-                    </span>{' '}
-                    {entry.message}
-                  </div>
-                ))}
-              </div>
-            )}
-            </div>
-            )}
-          </section>
+                      placeholder="Example: Represent our Islamic learning center warmly and encourage daily Quran reading."
+                      className="w-full rounded-xl bg-[#fffaf4] border border-[#e2c6ab] px-3 py-2 text-xs font-semibold text-[#4b2e1b]"
+                    />
+                  </section>
+                </>
+              )}
 
-          {/* Arduino IDE Settings Reference */}
-          <section className="rounded-2xl bg-[#faf1e6]/80 border border-[#ebd4be] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-extrabold text-[#5c3a24]">
-              <Cpu className="w-4 h-4 text-amber-700" />
-              <span>Arduino IDE Upload Settings (DOIT ESP32 DEVKIT V1)</span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-              <div className="rounded-xl bg-white/80 border border-[#ead3bd] px-2.5 py-1.5">
-                <span className="block text-[10px] font-bold text-[#8b6246]">Board</span>
-                <span className="font-extrabold">DOIT ESP32 DEVKIT V1</span>
-              </div>
-              <div className="rounded-xl bg-white/80 border border-[#ead3bd] px-2.5 py-1.5">
-                <span className="block text-[10px] font-bold text-[#8b6246]">Port</span>
-                <span className="font-extrabold">COM9 (or COM5)</span>
-              </div>
-              <div className="rounded-xl bg-white/80 border border-[#ead3bd] px-2.5 py-1.5">
-                <span className="block text-[10px] font-bold text-[#8b6246]">Upload Speed</span>
-                <span className="font-extrabold">115200</span>
-              </div>
-              <div className="rounded-xl bg-white/80 border border-[#ead3bd] px-2.5 py-1.5">
-                <span className="block text-[10px] font-bold text-[#8b6246]">Flash Frequency</span>
-                <span className="font-extrabold">80MHz</span>
-              </div>
-              <div className="rounded-xl bg-white/80 border border-[#ead3bd] px-2.5 py-1.5">
-                <span className="block text-[10px] font-bold text-[#8b6246]">Flash Mode</span>
-                <span className="font-extrabold">QIO</span>
-              </div>
-              <div className="rounded-xl bg-white/80 border border-[#ead3bd] px-2.5 py-1.5">
-                <span className="block text-[10px] font-bold text-[#8b6246]">Firmware Sketch</span>
-                <span className="font-extrabold truncate block">vibey_esp32_devkit_v1.ino</span>
-              </div>
-            </div>
-          </section>
-
-          {/* General App Preferences */}
-          <section className="rounded-2xl bg-white border border-[#ebd4be] p-4 space-y-3">
-            <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#8b6246]">
-              {isMl ? 'ആപ്പ് മുൻഗണനകൾ' : 'App Preferences'}
-            </h3>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3]">
-                <button
-                  type="button"
-                  onClick={() => onChangeLanguage('en')}
-                  className={`px-3.5 py-1 text-xs font-extrabold rounded-full cursor-pointer ${
-                    language === 'en' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+              {statusMessage && (
+                <div
+                  className={`rounded-2xl px-3.5 py-2.5 text-xs font-semibold border flex items-start gap-2 ${
+                    statusMessage.ok
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
                   }`}
                 >
-                  English
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeLanguage('ml')}
-                  className={`px-3.5 py-1 text-xs font-extrabold rounded-full cursor-pointer ${
-                    language === 'ml' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
-                  }`}
-                >
-                  മലയാളം
-                </button>
-              </div>
+                  {statusMessage.ok && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}
+                  <span>{statusMessage.text}</span>
+                </div>
+              )}
 
+              {!persistentStoreConfigured && (
+                <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-[11px] font-medium text-amber-900">
+                  Tip: Connect Vercel KV / Upstash Redis (<code>KV_REST_API_URL</code> +{' '}
+                  <code>KV_REST_API_TOKEN</code>) in Vercel Project Settings so edits save permanently
+                  for every public visitor across serverless restarts, or use <strong>Export JSON</strong>.
+                </div>
+              )}
+            </div>
+
+            {/* Footer Actions */}
+            <div className="shrink-0 px-5 py-3.5 border-t border-[#f0dcc9] bg-white/85 flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={onToggleMute}
-                className="px-3.5 py-1.5 rounded-full text-xs font-extrabold flex items-center gap-1.5 bg-[#fffaf3] border border-[#e6ccb3] text-[#6e452b] cursor-pointer"
+                disabled={saving}
+                onClick={() => void handleReset()}
+                className="px-3.5 py-2 rounded-full bg-white hover:bg-rose-50 border border-[#e2c6ab] text-xs font-bold text-[#7a5035] hover:text-rose-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                {isMuted ? (
-                  <>
-                    <VolumeX className="w-4 h-4 text-rose-600" />
-                    <span>{isMl ? 'ശബ്ദം ഓഫ്' : 'Muted'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="w-4 h-4" />
-                    <span>{isMl ? 'ശബ്ദം ഓൺ' : 'Voice On'}</span>
-                  </>
-                )}
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Defaults</span>
               </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="px-4 py-2 rounded-full bg-[#faf1e6] hover:bg-[#f2e2d0] text-xs font-bold text-[#613f29] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSave()}
+                  className="px-5 py-2 rounded-full bg-[#6e452b] hover:bg-[#57351f] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{saving ? 'Saving...' : 'Save & Publish'}</span>
+                </button>
+              </div>
             </div>
-          </section>
-        </div>
+          </>
         )}
       </div>
     </div>

@@ -8,19 +8,14 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import type {
-  HardwareEventPayload,
-  HardwareStateSnapshot,
   Language,
+  SiteConfig,
   VibeyMood,
-  VibeyState,
 } from './src/types.ts';
-import { computeHardwareActuatorState } from './src/utils/hardwareProtocol.ts';
-import { DEFAULT_SERIAL_BAUD, Esp32SerialBridge } from './server/serialBridge.ts';
 import {
-  normalizeTtsAudioToPcm,
-  resampleMonoPcm,
-  wrapPcmAsWavBuffer,
-} from './server/audioNormalizer.ts';
+  DEFAULT_SITE_CONFIG,
+  mergeSiteConfig,
+} from './src/data/siteConfig.ts';
 import { buildDuaKnowledgePrompt, COMPREHENSIVE_DUAS } from './src/data/comprehensiveDuas.ts';
 import {
   normalizeMalayalamForTts,
@@ -152,7 +147,7 @@ const geminiAudioClients = getGeminiKeys().map(
 const geminiFallbackAi = geminiFallbackClients[0] ?? null;
 const geminiAudioAi = geminiAudioClients[0] ?? null;
 
-const BASE_VIBEY_PROMPT = `You are Vibey, a cute, cheerful, warm AI companion who lives in a fluffy body with glowing antennae. You follow Islamic values and etiquette in everything you say.
+const BASE_VIBEY_PROMPT = `You are Vibey, a cute, cheerful, warm Islamic AI Assistant living on the web in a friendly fluffy character with glowing antennae. You follow authentic Islamic values and etiquette in everything you say.
 Personality: adorable, playful, kind, encouraging, a little bubbly, never rude. Keep replies short and conversational (1 to 2 short cute sentences) unless the user asks for a story, dua recitation, or detail, because your replies will be spoken aloud.
 Language: reply ONLY in the single active mode language (either 100% English OR 100% Malayalam in Malayalam script), EXCEPT when reciting an authentic Islamic Dua or dhikr, which MUST be written in its exact vowelled Arabic script so our Arabic speech engine recites it in authentic Arabic pronunciation. NEVER mix English and Malayalam together in the same reply.
 Duas & Teaching: You have been taught 39 comprehensive Quranic and Hadith Duas (listed in your Dua Library). Whenever a user asks for a dua, asks what dua to read, or needs comfort/patience/guidance/knowledge/forgiveness/protection where one of those 39 duas fits, warmly share and recite the exact vowelled Arabic dua verbatim first or clearly separated, then give its short meaning in the active language (no Latin/Malayalam transliteration needed for the dua itself — write the real Arabic script!).
@@ -176,6 +171,101 @@ type DailyReminderCacheEntry = {
   arabicOrPhrase: string;
   topic: 'dua' | 'kindness' | 'gratitude';
 };
+
+const SITE_CONFIG_KEY = 'vibey_site_config_v1';
+const LOCAL_SITE_CONFIG_PATH = path.resolve(__dirname, 'data', 'siteConfig.json');
+let memorySiteConfig: SiteConfig | null = null;
+
+function getKvRestCredentials(): { url: string; token: string } | null {
+  const url = (
+    process.env.KV_REST_API_URL ||
+    process.env.UPSTASH_REDIS_REST_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const token = (
+    process.env.KV_REST_API_TOKEN ||
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    ''
+  ).trim();
+  return url && token ? { url, token } : null;
+}
+
+function isPersistentConfigStoreAvailable(): boolean {
+  return Boolean(getKvRestCredentials()) || !process.env.VERCEL;
+}
+
+async function loadSiteConfig(): Promise<SiteConfig> {
+  if (memorySiteConfig) {
+    return memorySiteConfig;
+  }
+
+  const kv = getKvRestCredentials();
+  if (kv) {
+    try {
+      const res = await fetch(`${kv.url}/get/${SITE_CONFIG_KEY}`, {
+        headers: { Authorization: `Bearer ${kv.token}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { result?: string | null };
+        if (typeof data.result === 'string' && data.result.trim()) {
+          memorySiteConfig = mergeSiteConfig(JSON.parse(data.result));
+          return memorySiteConfig;
+        }
+      }
+    } catch (err) {
+      console.warn('[SITE_CONFIG] KV load failed, using default/file fallback:', err);
+    }
+  }
+
+  try {
+    if (fs.existsSync(LOCAL_SITE_CONFIG_PATH)) {
+      const raw = fs.readFileSync(LOCAL_SITE_CONFIG_PATH, 'utf8');
+      memorySiteConfig = mergeSiteConfig(JSON.parse(raw));
+      return memorySiteConfig;
+    }
+  } catch (err) {
+    console.warn('[SITE_CONFIG] Local file load failed:', err);
+  }
+
+  memorySiteConfig = mergeSiteConfig(DEFAULT_SITE_CONFIG);
+  return memorySiteConfig;
+}
+
+async function saveSiteConfig(nextConfig: SiteConfig): Promise<SiteConfig> {
+  const normalized = mergeSiteConfig({ ...nextConfig, updatedAt: Date.now() });
+  memorySiteConfig = normalized;
+
+  const kv = getKvRestCredentials();
+  if (kv) {
+    const res = await fetch(`${kv.url}/set/${SITE_CONFIG_KEY}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(JSON.stringify(normalized)),
+    });
+    if (!res.ok) {
+      throw new Error(`KV save failed (HTTP ${res.status})`);
+    }
+  }
+
+  if (!process.env.VERCEL) {
+    fs.mkdirSync(path.dirname(LOCAL_SITE_CONFIG_PATH), { recursive: true });
+    fs.writeFileSync(LOCAL_SITE_CONFIG_PATH, JSON.stringify(normalized, null, 2), 'utf8');
+  }
+
+  return normalized;
+}
+
+function verifySettingsPassword(provided: string): boolean {
+  const expected = (process.env.VIBEY_SETTINGS_PASSWORD || '').trim() || 'vibey123';
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
 
 const reminderCache = new Map<string, DailyReminderCacheEntry>();
 const TTS_CACHE_MAX = 150;
@@ -1436,8 +1526,12 @@ export async function runChatCompletion(params: {
     return getLocalFallbackChatReply(message, uiLanguage);
   }
 
+  const siteCfg = await loadSiteConfig().catch(() => DEFAULT_SITE_CONFIG);
+  const customNote = siteCfg.assistant.customPersonaNote.trim();
+
   const systemInstruction = [
     BASE_VIBEY_PROMPT,
+    customNote ? `ADMIN CUSTOM GUIDANCE: ${customNote}` : '',
     buildDuaKnowledgePrompt(uiLanguage),
     kidsMode
       ? 'KIDS MODE IS ACTIVE: Use extra simple, joyful, gentle words suitable for young children (ages 5-10), playful warmth, and short clear sentences.'
@@ -1666,759 +1760,107 @@ export async function runChatCompletion(params: {
   };
 }
 
-const VALID_VIBEY_STATES = new Set<VibeyState>([
-  'idle',
-  'listening',
-  'thinking',
-  'talking',
-  'happy',
-  'poked',
-  'sleepy',
-]);
-
-const VALID_VIBEY_MOODS = new Set<VibeyMood>([
-  'main',
-  'standing',
-  'listening',
-  'happy',
-  'surprised',
-  'wink',
-  'sad',
-  'smile',
-  'reading',
-  'cozy',
-  'sleeping',
-]);
-
 /** Creates and configures the Express API app without binding a port. */
 export function createApiApp(): express.Express {
   const app = express();
   app.use(express.json({ limit: '12mb' }));
 
-  let hardwareState: HardwareStateSnapshot = {
-    vibeyState: 'idle',
-    mood: 'main',
-    language: 'en',
-    kidsMode: false,
-    isMuted: false,
-    micLevel: 0,
-    talkPulse: 0,
-    bubbleText: null,
-    actuator: computeHardwareActuatorState('idle', 'main', false),
-    approachingPrayer: null,
-    device: null,
-    updatedAt: Date.now(),
-  };
-  let pendingSpeechId = 0;
-  let pendingSpeechWav: Buffer | null = null;
-  const hardwareSseClients = new Set<express.Response>();
-
-  const broadcastHardware = (eventName: string, payload: unknown) => {
-    const packet = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const client of hardwareSseClients) {
-      try {
-        client.write(packet);
-      } catch {
-        hardwareSseClients.delete(client);
-      }
-    }
-  };
-
-  const updateHardwareState = (patch: Partial<HardwareStateSnapshot>) => {
-    const nextState =
-      patch.vibeyState && VALID_VIBEY_STATES.has(patch.vibeyState)
-        ? patch.vibeyState
-        : hardwareState.vibeyState;
-    const nextMood =
-      patch.mood && VALID_VIBEY_MOODS.has(patch.mood) ? patch.mood : hardwareState.mood;
-    const nextMuted = typeof patch.isMuted === 'boolean' ? patch.isMuted : hardwareState.isMuted;
-
-    hardwareState = {
-      ...hardwareState,
-      ...patch,
-      vibeyState: nextState,
-      mood: nextMood,
-      isMuted: nextMuted,
-      actuator: computeHardwareActuatorState(nextState, nextMood, nextMuted),
-      updatedAt: Date.now(),
-    };
-    broadcastHardware('state', hardwareState);
-    serialBridge.sendState(hardwareState);
-    return hardwareState;
-  };
-
-  const applyHardwareEvent = (eventPayload: HardwareEventPayload) => {
-    const patch: Partial<HardwareStateSnapshot> = {};
-    if (eventPayload.deviceId) {
-      patch.device = {
-        deviceId: eventPayload.deviceId,
-        firmware: eventPayload.firmware,
-        battery: eventPayload.battery,
-        lastSeenAt: Date.now(),
-      };
-    }
-    if (eventPayload.type === 'set_language' && eventPayload.language) {
-      patch.language = eventPayload.language;
-    }
-    if (eventPayload.type === 'set_kids_mode' && typeof eventPayload.kidsMode === 'boolean') {
-      patch.kidsMode = eventPayload.kidsMode;
-    }
-    if (eventPayload.type === 'set_mute' && typeof eventPayload.isMuted === 'boolean') {
-      patch.isMuted = eventPayload.isMuted;
-    }
-    if (eventPayload.type === 'poke') {
-      patch.vibeyState = 'poked';
-      patch.mood = 'happy';
-    } else if (eventPayload.type === 'wake') {
-      patch.vibeyState = 'idle';
-      patch.mood = 'main';
-    }
-
-    if (Object.keys(patch).length > 0) {
-      updateHardwareState(patch);
-    }
-
-    if (eventPayload.type !== 'heartbeat') {
-      broadcastHardware('hardware_event', eventPayload);
-    }
-  };
-
-  const serialBridge = new Esp32SerialBridge({
-    onHardwareEvent: (eventPayload) => {
-      applyHardwareEvent(eventPayload);
-    },
-    onStatusChange: (status) => {
-      if (status.device) {
-        hardwareState = {
-          ...hardwareState,
-          device: status.device,
-          updatedAt: Date.now(),
-        };
-      }
-      broadcastHardware('serial_status', status);
-    },
-    getLatestSnapshot: () => hardwareState,
-    onAudioComplete: async (pcmBuffer, sampleRate, audioLang) => {
-      const lang: Language = audioLang || hardwareState.language;
-      const kidsMode = hardwareState.kidsMode;
-      let wavBuf: Buffer | null = wrapPcmAsWavBuffer(pcmBuffer, sampleRate, 1, 16);
-      let spkPcm: Buffer | null = null;
-      try {
-        console.log(`[SERIAL AUDIO] Processing ${pcmBuffer.length} bytes at ${sampleRate} Hz (lang=${lang})`);
-        updateHardwareState({ vibeyState: 'thinking', mood: 'standing', language: lang });
-        const wavBase64 = wavBuf.toString('base64');
-        wavBuf = null;
-
-        const stt = await transcribeSpeechAudio(wavBase64, 'audio/wav', lang);
-        const transcript = (stt.text || '').trim();
-        console.log(`[SERIAL AUDIO] Transcript: "${transcript}"`);
-        if (!transcript) {
-          updateHardwareState({ vibeyState: 'idle', mood: 'main' });
-          return;
-        }
-
-        const chat = await runChatCompletion({
-          message: transcript.slice(0, 1500),
-          language: lang,
-          kidsMode,
-          history: [],
-        });
-
-        broadcastHardware('serial_turn', {
-          transcript,
-          reply: chat.reply,
-          mood: chat.mood,
-          detectedLanguage: chat.detectedLanguage,
-          timestamp: Date.now(),
-        });
-
-        if (!hardwareState.isMuted) {
-          const tts = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
-          const norm = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-          spkPcm = resampleMonoPcm(norm.pcmBuffer, norm.sampleRate, 8000);
-          updateHardwareState({
-            vibeyState: 'talking',
-            mood: chat.mood,
-            language: chat.detectedLanguage,
-            bubbleText: chat.reply,
-          });
-          await serialBridge.streamSpeakerPcm(spkPcm, 8000);
-        }
-
-        updateHardwareState({
-          vibeyState: 'idle',
-          mood: chat.mood,
-          language: chat.detectedLanguage,
-          bubbleText: chat.reply,
-        });
-      } catch (err) {
-        console.error('[SERIAL AUDIO] Turn failed:', err instanceof Error ? err.message : err);
-        updateHardwareState({ vibeyState: 'idle', mood: 'sad' });
-      } finally {
-        wavBuf = null;
-        spkPcm = null;
-      }
-    },
-  });
-
-  // Do not auto-grab COM9 on startup: Wi-Fi firmware (vibey_esp32_wifi_ws.ino) uses Render WSS,
-  // and auto-opening COM9 can hijack Serial Monitor or break wireless routing on localhost.
-  // Users can still connect explicitly via Settings -> USB Cable (COM).
-
-  app.use('/api/hardware', (_req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    if (_req.method === 'OPTIONS') {
-      res.status(204).end();
-      return;
-    }
-    next();
-  });
-
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
+      service: 'vibey-islamic-ai',
       open_router_configured: Boolean(getOpenRouterKey()),
       vibey_ls_configured: Boolean(getVibeyLsKey()),
       gemini_tts_configured: Boolean(geminiAudioAi),
       sarvam_configured: Boolean(getSarvamKey()),
       google_tts_configured: Boolean(getGoogleTtsKey()),
       openai_tts_configured: Boolean(getOpenAiKey()),
-      hardware: {
-        streamClients: hardwareSseClients.size,
-        device: hardwareState.device,
-      },
+      persistent_site_config: isPersistentConfigStoreAvailable(),
     });
+  });
+
+  app.get('/api/site-config', async (_req, res) => {
+    try {
+      const config = await loadSiteConfig();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        config,
+        persistentStoreConfigured: isPersistentConfigStoreAvailable(),
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to load site configuration.',
+      });
+    }
+  });
+
+  app.put('/api/site-config', async (req, res) => {
+    const providedPassword =
+      typeof req.body?.password === 'string'
+        ? req.body.password
+        : String(req.headers['x-admin-password'] || '');
+    if (!verifySettingsPassword(providedPassword)) {
+      res.status(401).json({ ok: false, error: 'Incorrect admin password.' });
+      return;
+    }
+
+    try {
+      const incoming = req.body?.config ?? req.body;
+      const saved = await saveSiteConfig(mergeSiteConfig(incoming));
+      res.json({
+        ok: true,
+        config: saved,
+        persistentStoreConfigured: isPersistentConfigStoreAvailable(),
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to save site configuration.',
+      });
+    }
+  });
+
+  app.post('/api/site-config/reset', async (req, res) => {
+    const providedPassword =
+      typeof req.body?.password === 'string'
+        ? req.body.password
+        : String(req.headers['x-admin-password'] || '');
+    if (!verifySettingsPassword(providedPassword)) {
+      res.status(401).json({ ok: false, error: 'Incorrect admin password.' });
+      return;
+    }
+
+    try {
+      const saved = await saveSiteConfig(DEFAULT_SITE_CONFIG);
+      res.json({
+        ok: true,
+        config: saved,
+        persistentStoreConfigured: isPersistentConfigStoreAvailable(),
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to reset site configuration.',
+      });
+    }
   });
 
   app.get('/api/settings/lock-status', (_req, res) => {
     res.json({
       lockedByDefault: true,
       usingDefaultPassword: !(process.env.VIBEY_SETTINGS_PASSWORD || '').trim(),
+      persistentStoreConfigured: isPersistentConfigStoreAvailable(),
     });
   });
 
   app.post('/api/settings/verify-password', (req, res) => {
     const provided = typeof req.body?.password === 'string' ? req.body.password : '';
-    const expected = (process.env.VIBEY_SETTINGS_PASSWORD || '').trim() || 'vibey123';
-    const a = Buffer.from(provided, 'utf8');
-    const b = Buffer.from(expected, 'utf8');
-    const matches = a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
-    if (!matches) {
+    if (!verifySettingsPassword(provided)) {
       res.status(401).json({ ok: false, error: 'Incorrect settings password.' });
       return;
     }
     res.json({ ok: true });
   });
-
-  app.get('/api/hardware/state', (_req, res) => {
-    res.json({
-      ...hardwareState,
-      pendingSpeechId,
-    });
-  });
-
-  app.post('/api/hardware/speak', async (req, res) => {
-    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    const lang: SpeechLanguage =
-      req.body?.language === 'ar' ? 'ar' : req.body?.language === 'ml' ? 'ml' : 'en';
-    if (!text) {
-      res.status(400).json({ error: 'Text is required.' });
-      return;
-    }
-
-    const wsRelayUrl = (process.env.VIBEY_WS_PUBLIC_URL || '').trim().replace(/\/+$/, '');
-    const deviceToken = (process.env.VIBEY_DEVICE_TOKEN || '').trim();
-    if (wsRelayUrl && deviceToken) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 30000);
-      try {
-        const relayRes = await fetch(`${wsRelayUrl}/api/speak`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${deviceToken}`,
-          },
-          body: JSON.stringify({ text, language: lang }),
-          signal: controller.signal,
-        });
-        const relayData = (await relayRes.json().catch(() => ({}))) as Record<string, unknown>;
-        if (!relayRes.ok) {
-          res.status(relayRes.status).json({
-            ok: false,
-            error:
-              typeof relayData.error === 'string'
-                ? relayData.error
-                : `Render WS relay returned HTTP ${relayRes.status}`,
-          });
-          return;
-        }
-        updateHardwareState({ vibeyState: 'talking', bubbleText: text });
-        res.json({ ...relayData, relayedToRender: true });
-        return;
-      } catch (err: unknown) {
-        res.status(502).json({
-          ok: false,
-          error: err instanceof Error ? err.message : 'Failed to reach Render WebSocket relay.',
-        });
-        return;
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
-
-    if (process.env.VERCEL && (!wsRelayUrl || !deviceToken)) {
-      res.status(503).json({
-        ok: false,
-        error:
-          'Vercel is missing VIBEY_WS_PUBLIC_URL or VIBEY_DEVICE_TOKEN to relay speech to the Render ESP32 server.',
-      });
-      return;
-    }
-
-    try {
-      const audio = await synthesizeSpeechAudio(text, lang);
-      const norm = await normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType);
-      const pcm44k = resampleMonoPcm(norm.pcmBuffer, norm.sampleRate, 44100);
-      pendingSpeechWav = wrapPcmAsWavBuffer(pcm44k, 44100, 1, 16);
-      pendingSpeechId += 1;
-      updateHardwareState({ vibeyState: 'talking', bubbleText: text });
-      console.log(`[ESP32-SPK] Queued speech #${pendingSpeechId} (${pendingSpeechWav.length} bytes @ 44100 Hz)`);
-      res.json({ ok: true, pendingSpeechId, bytes: pendingSpeechWav.length, sampleRate: 44100 });
-    } catch (err: unknown) {
-      res.status(502).json({
-        error: err instanceof Error ? err.message : 'Failed to synthesize WAV speech.',
-      });
-    }
-  });
-
-  app.post('/api/hardware/volume', async (req, res) => {
-    const raw = Number(req.body?.volume);
-    if (!Number.isFinite(raw)) {
-      res.status(400).json({ ok: false, error: 'Volume (0-100) is required.' });
-      return;
-    }
-    const volume = Math.max(0, Math.min(100, Math.round(raw)));
-    const wsRelayUrl = (process.env.VIBEY_WS_PUBLIC_URL || '').trim().replace(/\/+$/, '');
-    const deviceToken = (process.env.VIBEY_DEVICE_TOKEN || '').trim();
-    if (!wsRelayUrl || !deviceToken) {
-      res.status(503).json({
-        ok: false,
-        volume,
-        error: 'Render relay env vars (VIBEY_WS_PUBLIC_URL / VIBEY_DEVICE_TOKEN) are not set.',
-      });
-      return;
-    }
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
-    try {
-      const relayRes = await fetch(`${wsRelayUrl}/api/volume`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${deviceToken}`,
-        },
-        body: JSON.stringify({ volume }),
-        signal: controller.signal,
-      });
-      const data = (await relayRes.json().catch(() => ({}))) as Record<string, unknown>;
-      res.status(relayRes.status).json(data);
-    } catch (err: unknown) {
-      res.status(502).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Failed to update ESP32 volume.',
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
-  });
-
-  app.get('/api/hardware/speech-audio', (_req, res) => {
-    if (!pendingSpeechWav || pendingSpeechWav.length < 44) {
-      res.status(404).json({ error: 'No pending speech audio.' });
-      return;
-    }
-    const wavBuf = pendingSpeechWav;
-    console.log(`[ESP32-SPK] Serving speech #${pendingSpeechId} (${wavBuf.length} bytes) to ESP32`);
-    res.setHeader('Content-Type', 'audio/wav');
-    res.setHeader('Content-Length', String(wavBuf.length));
-    res.send(wavBuf);
-    if (hardwareState.vibeyState === 'talking') {
-      updateHardwareState({ vibeyState: 'idle' });
-    }
-  });
-
-  app.post('/api/hardware/state', (req, res) => {
-    const body = req.body ?? {};
-    const updated = updateHardwareState({
-      vibeyState: VALID_VIBEY_STATES.has(body.vibeyState) ? body.vibeyState : undefined,
-      mood: VALID_VIBEY_MOODS.has(body.mood) ? body.mood : undefined,
-      language: body.language === 'ml' ? 'ml' : body.language === 'en' ? 'en' : undefined,
-      kidsMode: typeof body.kidsMode === 'boolean' ? body.kidsMode : undefined,
-      isMuted: typeof body.isMuted === 'boolean' ? body.isMuted : undefined,
-      micLevel: typeof body.micLevel === 'number' ? body.micLevel : undefined,
-      talkPulse: typeof body.talkPulse === 'number' ? body.talkPulse : undefined,
-      bubbleText:
-        typeof body.bubbleText === 'string' || body.bubbleText === null
-          ? body.bubbleText
-          : undefined,
-      approachingPrayer:
-        body.approachingPrayer === null ||
-          (typeof body.approachingPrayer === 'object' && body.approachingPrayer !== null)
-          ? body.approachingPrayer
-          : undefined,
-    });
-    res.json(updated);
-  });
-
-  app.get('/api/hardware/stream', (req, res) => {
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders?.();
-
-    hardwareSseClients.add(res);
-    res.write(`event: state\ndata: ${JSON.stringify(hardwareState)}\n\n`);
-    res.write(`event: serial_status\ndata: ${JSON.stringify(serialBridge.getStatus())}\n\n`);
-
-    const keepalive = setInterval(() => {
-      try {
-        res.write(': keepalive\n\n');
-      } catch {
-        clearInterval(keepalive);
-        hardwareSseClients.delete(res);
-      }
-    }, 25000);
-
-    req.on('close', () => {
-      clearInterval(keepalive);
-      hardwareSseClients.delete(res);
-    });
-  });
-
-  app.post('/api/hardware/event', (req, res) => {
-    const body = (req.body ?? {}) as Partial<HardwareEventPayload>;
-    const validEvents = new Set([
-      'poke',
-      'wake',
-      'mic_toggle',
-      'play_cute_voice',
-      'set_language',
-      'set_kids_mode',
-      'set_mute',
-      'heartbeat',
-    ]);
-
-    if (!body.type || !validEvents.has(body.type)) {
-      res.status(400).json({ error: 'Invalid hardware event type.' });
-      return;
-    }
-
-    const eventPayload: HardwareEventPayload = {
-      type: body.type,
-      deviceId: typeof body.deviceId === 'string' ? body.deviceId.slice(0, 64) : undefined,
-      firmware: typeof body.firmware === 'string' ? body.firmware.slice(0, 32) : undefined,
-      battery: typeof body.battery === 'number' ? body.battery : undefined,
-      language: body.language === 'ml' ? 'ml' : body.language === 'en' ? 'en' : undefined,
-      kidsMode: typeof body.kidsMode === 'boolean' ? body.kidsMode : undefined,
-      isMuted: typeof body.isMuted === 'boolean' ? body.isMuted : undefined,
-      timestamp: Date.now(),
-    };
-
-    applyHardwareEvent(eventPayload);
-
-    res.json({ ok: true, event: eventPayload, state: hardwareState });
-  });
-
-  app.get('/api/hardware/serial/ports', async (_req, res) => {
-    try {
-      const ports = await serialBridge.listPorts();
-      res.json({ ports });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to list serial ports.' });
-    }
-  });
-
-  app.get('/api/hardware/serial/status', (_req, res) => {
-    res.json(serialBridge.getStatus());
-  });
-
-  app.post('/api/hardware/serial/connect', async (req, res) => {
-    const body = req.body ?? {};
-    const port = typeof body.port === 'string' ? body.port.trim() : undefined;
-    const baudRate =
-      typeof body.baudRate === 'number' && Number.isFinite(body.baudRate) && body.baudRate > 0
-        ? body.baudRate
-        : DEFAULT_SERIAL_BAUD;
-    const autoConnect = typeof body.autoConnect === 'boolean' ? body.autoConnect : undefined;
-
-    try {
-      const status = await serialBridge.connect(port, baudRate, autoConnect);
-      res.json(status);
-    } catch (err: unknown) {
-      res.status(409).json({
-        error: err instanceof Error ? err.message : 'Failed to connect to serial device.',
-        status: serialBridge.getStatus(),
-      });
-    }
-  });
-
-  app.post('/api/hardware/serial/disconnect', async (_req, res) => {
-    try {
-      const status = await serialBridge.disconnect(true);
-      res.json(status);
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to disconnect.' });
-    }
-  });
-
-  app.post('/api/hardware/serial/auto-connect', (req, res) => {
-    const body = req.body ?? {};
-    const enabled = Boolean(body.autoConnect);
-    const preferredPort = typeof body.preferredPort === 'string' ? body.preferredPort.trim() : undefined;
-    serialBridge.setAutoConnect(enabled, preferredPort);
-    res.json(serialBridge.getStatus());
-  });
-
-  app.post('/api/hardware/serial/ping', (_req, res) => {
-    const sent = serialBridge.sendPing();
-    if (!sent) {
-      res.status(409).json({ error: 'Physical device is not connected.', status: serialBridge.getStatus() });
-      return;
-    }
-    res.json({ ok: true, status: serialBridge.getStatus() });
-  });
-
-  app.post('/api/hardware/serial/speak', async (req, res) => {
-    if (!serialBridge.getStatus().connected) {
-      res.status(409).json({ error: 'USB serial device is not connected.' });
-      return;
-    }
-    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    const lang: SpeechLanguage =
-      req.body?.language === 'ar' ? 'ar' : req.body?.language === 'ml' ? 'ml' : 'en';
-    if (!text) {
-      res.status(400).json({ error: 'Text is required.' });
-      return;
-    }
-
-    let spkPcm: Buffer | null = null;
-    try {
-      const tts = await synthesizeSpeechAudio(text, lang);
-      const norm = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-      spkPcm = resampleMonoPcm(norm.pcmBuffer, norm.sampleRate, 8000);
-      await serialBridge.streamSpeakerPcm(spkPcm, 8000);
-      res.json({ ok: true, sampleRate: 8000, bytes: spkPcm.length });
-    } catch (err: unknown) {
-      res.status(502).json({
-        error: err instanceof Error ? err.message : 'Failed to stream speech to ESP32.',
-      });
-    } finally {
-      spkPcm = null;
-    }
-  });
-
-  app.post('/api/hardware/serial/mic', (req, res) => {
-    if (!serialBridge.getStatus().connected) {
-      res.status(409).json({ error: 'USB serial device is not connected.' });
-      return;
-    }
-    const action = req.body?.action === 'stop' ? 'stop' : 'start';
-    const lang: Language = req.body?.language === 'ml' ? 'ml' : 'en';
-    const sent = serialBridge.sendMicCommand(action, lang);
-    if (!sent) {
-      res.status(409).json({ error: 'Failed to send mic command to ESP32.' });
-      return;
-    }
-    updateHardwareState({
-      vibeyState: action === 'start' ? 'listening' : 'thinking',
-      mood: action === 'start' ? 'listening' : 'standing',
-      language: lang,
-    });
-    res.json({ ok: true, action });
-  });
-
-  app.post('/api/hardware/converse', async (req, res) => {
-    const body = req.body ?? {};
-    const lang: Language = body.language === 'ml' ? 'ml' : hardwareState.language;
-    const kidsMode = typeof body.kidsMode === 'boolean' ? body.kidsMode : hardwareState.kidsMode;
-    const includeAudio = body.includeAudio !== false;
-
-    try {
-      let transcript = typeof body.text === 'string' ? body.text.trim() : '';
-
-      if (!transcript && typeof body.audioBase64 === 'string' && body.audioBase64.trim()) {
-        updateHardwareState({ vibeyState: 'thinking', mood: 'standing', language: lang, kidsMode });
-        const stt = await transcribeSpeechAudio(
-          body.audioBase64.trim(),
-          typeof body.mimeType === 'string' ? body.mimeType : 'audio/webm',
-          lang
-        );
-        transcript = stt.text;
-      }
-
-      if (!transcript) {
-        res.status(400).json({
-          error:
-            lang === 'ml'
-              ? 'ഓഡിയോയോ ടെക്സ്റ്റോ ആവശ്യമാണ്.'
-              : 'Either text or audioBase64 is required.',
-        });
-        return;
-      }
-
-      updateHardwareState({ vibeyState: 'thinking', mood: 'standing', language: lang, kidsMode });
-      const rawHistory: unknown[] = Array.isArray(body.history) ? body.history : [];
-      const history: HistoryItem[] = rawHistory
-        .slice(-10)
-        .filter(
-          (item): item is HistoryItem =>
-            typeof item === 'object' &&
-            item !== null &&
-            ((item as HistoryItem).role === 'user' || (item as HistoryItem).role === 'vibey') &&
-            typeof (item as HistoryItem).text === 'string' &&
-            (item as HistoryItem).text.trim().length > 0
-        )
-        .map((item) => ({
-          role: item.role,
-          text: item.text.trim().slice(0, 800),
-        }));
-
-      const chat = await runChatCompletion({
-        message: transcript.slice(0, 1500),
-        language: lang,
-        kidsMode,
-        history,
-      });
-
-      const wantWav = body.outputFormat === 'wav' || body.audioFormat === 'wav';
-      const streamOnly = body.streamOnly === true;
-      let audio: { audioBase64: string; mimeType: string } | null = null;
-      if (includeAudio && !hardwareState.isMuted) {
-        if (streamOnly) {
-          const ttsAudio = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
-          const norm = await normalizeTtsAudioToPcm(ttsAudio.audioBase64, ttsAudio.mimeType);
-          pendingSpeechWav = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
-          pendingSpeechId += 1;
-        } else {
-          audio = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
-          if (wantWav) {
-            const norm = await normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType);
-            const wavBuf = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
-            audio = { audioBase64: wavBuf.toString('base64'), mimeType: 'audio/wav' };
-          }
-        }
-      }
-
-      broadcastHardware('serial_turn', {
-        transcript,
-        reply: chat.reply,
-        mood: chat.mood,
-        detectedLanguage: chat.detectedLanguage,
-        timestamp: Date.now(),
-      });
-
-      const snapshot = updateHardwareState({
-        vibeyState: audio || streamOnly ? 'talking' : 'idle',
-        mood: chat.mood,
-        language: chat.detectedLanguage,
-        bubbleText: chat.reply,
-      });
-
-      res.json({
-        transcript,
-        reply: chat.reply,
-        mood: chat.mood,
-        detectedLanguage: chat.detectedLanguage,
-        actuator: snapshot.actuator,
-        pendingSpeechId: streamOnly ? pendingSpeechId : undefined,
-        audioBase64: audio?.audioBase64 ?? null,
-        mimeType: audio?.mimeType ?? null,
-      });
-    } catch (err: unknown) {
-      console.error('Error in /api/hardware/converse:', err);
-      updateHardwareState({ vibeyState: 'idle', mood: 'sad' });
-      const status =
-        typeof err === 'object' && err !== null && 'status' in err
-          ? Number((err as { status?: number }).status)
-          : 500;
-      res.status(status >= 400 && status < 600 ? status : 500).json({
-        error: err instanceof Error ? err.message : 'Hardware conversation request failed.',
-      });
-    }
-  });
-
-  app.post(
-    '/api/hardware/converse-raw',
-    express.raw({ type: ['audio/wav', 'application/octet-stream'], limit: '2mb' }),
-    async (req, res) => {
-      const lang: Language = req.query.language === 'ml' ? 'ml' : hardwareState.language;
-      const kidsMode = hardwareState.kidsMode;
-      const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-
-      if (rawBody.length < 44) {
-        res.status(400).json({ error: 'Valid WAV audio body is required.' });
-        return;
-      }
-
-      try {
-        console.log(`[ESP32-RAW] Received ${rawBody.length} bytes WAV (lang=${lang})`);
-        updateHardwareState({ vibeyState: 'thinking', mood: 'standing', language: lang, kidsMode });
-
-        const stt = await transcribeSpeechAudio(rawBody.toString('base64'), 'audio/wav', lang);
-        const transcript = (stt.text || '').trim();
-        console.log(`[ESP32-RAW] Transcript: "${transcript}"`);
-
-        if (!transcript) {
-          updateHardwareState({ vibeyState: 'idle', mood: 'main' });
-          res.status(400).json({ error: 'Could not detect speech in audio.' });
-          return;
-        }
-
-        const chat = await runChatCompletion({
-          message: transcript.slice(0, 1500),
-          language: lang,
-          kidsMode,
-          history: [],
-        });
-
-        const tts = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
-        const norm = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-        pendingSpeechWav = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
-        pendingSpeechId += 1;
-
-        broadcastHardware('serial_turn', {
-          transcript,
-          reply: chat.reply,
-          mood: chat.mood,
-          detectedLanguage: chat.detectedLanguage,
-          timestamp: Date.now(),
-        });
-
-        updateHardwareState({
-          vibeyState: 'talking',
-          mood: chat.mood,
-          language: chat.detectedLanguage,
-          bubbleText: chat.reply,
-        });
-
-        res.json({
-          transcript,
-          reply: chat.reply,
-          mood: chat.mood,
-          detectedLanguage: chat.detectedLanguage,
-          pendingSpeechId,
-        });
-      } catch (err: unknown) {
-        console.error('Error in /api/hardware/converse-raw:', err);
-        updateHardwareState({ vibeyState: 'idle', mood: 'sad' });
-        res.status(500).json({
-          error: err instanceof Error ? err.message : 'Raw audio conversation failed.',
-        });
-      }
-    }
-  );
 
   app.post('/api/tts', async (req, res) => {
     const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
@@ -2429,22 +1871,10 @@ export function createApiApp(): express.Express {
 
     const lang: SpeechLanguage =
       req.body?.language === 'ar' ? 'ar' : req.body?.language === 'ml' ? 'ml' : 'en';
-    const voice = typeof req.body?.voice === 'string' ? req.body.voice : undefined;
     const rawFormat = req.query.format === 'raw' || req.body?.format === 'raw';
 
     try {
-      const audio = await synthesizeSpeechAudio(rawText, lang, voice);
-      const hasWsRelay = Boolean((process.env.VIBEY_WS_PUBLIC_URL || '').trim());
-      if (!hasWsRelay && hardwareState.device && Date.now() - hardwareState.device.lastSeenAt < 30000) {
-        void normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType)
-          .then((norm) => {
-            const pcm44k = resampleMonoPcm(norm.pcmBuffer, norm.sampleRate, 44100);
-            pendingSpeechWav = wrapPcmAsWavBuffer(pcm44k, 44100, 1, 16);
-            pendingSpeechId += 1;
-            console.log(`[ESP32-SPK] Auto-queued /api/tts #${pendingSpeechId} (${pendingSpeechWav.length} bytes @ 44100 Hz)`);
-          })
-          .catch(() => {});
-      }
+      const audio = await synthesizeSpeechAudio(rawText, lang);
       if (rawFormat) {
         const buf = Buffer.from(audio.audioBase64, 'base64');
         res.setHeader('Content-Type', audio.mimeType);
@@ -2481,18 +1911,9 @@ export function createApiApp(): express.Express {
         : req.query.lang === 'ml' || req.query.language === 'ml'
           ? 'ml'
           : 'en';
-    const voice = typeof req.query.voice === 'string' ? req.query.voice : undefined;
 
     try {
-      const audio = await synthesizeSpeechAudio(rawText, lang, voice);
-      if (req.query.format === 'wav') {
-        const norm = await normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType);
-        const wavBuf = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
-        res.setHeader('Content-Type', 'audio/wav');
-        res.setHeader('Content-Length', String(wavBuf.length));
-        res.send(wavBuf);
-        return;
-      }
+      const audio = await synthesizeSpeechAudio(rawText, lang);
       const buf = Buffer.from(audio.audioBase64, 'base64');
       res.setHeader('Content-Type', audio.mimeType);
       res.setHeader('Content-Length', String(buf.length));

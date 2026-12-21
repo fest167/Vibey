@@ -13,8 +13,15 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { ChatMessage, DailyReminder, Language, VibeyMood, VibeyState } from '../types';
-import { SUGGESTION_CHIPS, UI_COPY } from '../constants';
+import type {
+  ChatMessage,
+  DailyReminder,
+  Language,
+  SiteConfig,
+  VibeyMood,
+  VibeyState,
+} from '../types';
+import { UI_COPY } from '../constants';
 import { VibeyStage } from './VibeyStage';
 import { DailyReminderCard } from './DailyReminderCard';
 
@@ -53,8 +60,7 @@ interface MobileInterfaceProps {
   onToggleReminderBookmark: () => void;
   treasuryCount: number;
   onOpenTreasury: () => void;
-  hardwareConnected: boolean;
-  hardwarePort: string | null;
+  siteConfig: SiteConfig;
   onOpenSettings: () => void;
 }
 
@@ -93,12 +99,13 @@ export function MobileInterface({
   onToggleReminderBookmark,
   treasuryCount,
   onOpenTreasury,
-  hardwareConnected,
-  hardwarePort,
+  siteConfig,
   onOpenSettings,
 }: MobileInterfaceProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const copy = UI_COPY[language];
+  const texts = siteConfig.texts[language];
+  const design = siteConfig.design;
   const isListening = vibeyState === 'listening';
   const isThinking = vibeyState === 'thinking';
   const isMl = language === 'ml';
@@ -106,9 +113,12 @@ export function MobileInterface({
   return (
     <div className="lg:hidden flex flex-col h-[100dvh] w-full overflow-hidden">
       {/* Compact Top Bar (<= 56px) */}
-      <header className="shrink-0 h-14 px-2.5 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2 bg-white/55 backdrop-blur-md border-b border-[#efd8c3]/80 z-30">
-        <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[#4b2e1b] whitespace-nowrap shrink-0 pl-1">
-          {copy.brandName}
+      <header className="vibey-header-bar shrink-0 h-14 px-2.5 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2 backdrop-blur-md border-b z-30">
+        <span
+          className="text-lg sm:text-xl font-extrabold tracking-tight whitespace-nowrap shrink-0 pl-1"
+          style={{ color: 'var(--vibey-text-primary)' }}
+        >
+          {texts.brandName}
         </span>
 
         {/* Language Toggle */}
@@ -135,29 +145,21 @@ export function MobileInterface({
           </button>
         </div>
 
-        {/* Audio, Settings & Treasury Quick Actions */}
+        {/* Audio, Admin Studio & Treasury Quick Actions */}
         <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label={isMl ? 'ക്രമീകരണങ്ങൾ' : 'Settings'}
-            title={
-              hardwareConnected
-                ? `Connected (${hardwarePort ?? 'ESP32'})`
-                : 'Physical device not connected'
-            }
-            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
+            aria-label={isMl ? 'അഡ്മിൻ' : 'Admin'}
+            title={isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് എഡിറ്റർ' : 'Admin Design & Text Studio'}
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
           >
             <Settings className="w-5 h-5" />
-            <span
-              className={`absolute top-2 right-2 w-2 h-2 rounded-full ring-2 ring-white ${hardwareConnected ? 'bg-emerald-500' : 'bg-rose-400'
-                }`}
-            />
           </button>
           <button
             type="button"
             onClick={onOpenTreasury}
-            aria-label={copy.treasuryTitle}
+            aria-label={texts.treasuryTitle}
             className="relative min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full text-[#6e452b] hover:bg-white/70 transition-colors cursor-pointer"
           >
             <BookOpen className="w-5 h-5" />
@@ -193,6 +195,9 @@ export function MobileInterface({
           missingMlVoiceNote={missingMlVoiceNote}
           canBookmark={Boolean(activeMessageId)}
           isBookmarked={activeMessageId ? isMessageBookmarked(activeMessageId) : false}
+          avatarStyle={design.avatarStyle}
+          heroBadge={design.showHeroBadge ? texts.heroBadge : null}
+          brandName={texts.brandName}
           onPokeVibey={onPokeVibey}
           onPlayCuteVoice={onPlayCuteVoice}
           onReplaySpeech={onReplayCurrent}
@@ -207,9 +212,9 @@ export function MobileInterface({
       <footer className="shrink-0 w-full max-w-xl mx-auto px-3 sm:px-5 pb-3 pt-1 flex flex-col items-center gap-2 sm:gap-2.5 z-20">
         {/* Horizontal Suggestion Chips */}
         <div className="w-full overflow-x-auto no-scrollbar flex items-center gap-2 pb-0.5">
-          {SUGGESTION_CHIPS[language].map((chip) => (
+          {texts.suggestionChips.map((chip) => (
             <button
-              key={chip.label}
+              key={`${chip.label}-${chip.prompt}`}
               type="button"
               disabled={isThinking}
               onClick={() => onSendMessage(chip.prompt)}
@@ -269,7 +274,7 @@ export function MobileInterface({
               type="text"
               value={inputValue}
               onChange={(e) => onInputChange(e.target.value)}
-              placeholder={copy.typePlaceholder}
+              placeholder={texts.typePlaceholder}
               disabled={isThinking}
               className="flex-1 min-w-0 bg-transparent text-sm font-semibold text-[#4b2e1b] placeholder:text-[#a27a5d] focus:outline-none py-2"
             />
@@ -339,21 +344,24 @@ export function MobileInterface({
             </div>
 
             <div className="flex-1 overflow-y-auto vibey-scroll p-4 space-y-4">
-              <DailyReminderCard
-                reminder={dailyReminder}
-                loading={reminderLoading}
-                error={reminderError}
-                language={language}
-                isBookmarked={isReminderBookmarked}
-                onRefresh={onRefreshReminder}
-                onListen={onListenReminder}
-                onToggleBookmark={onToggleReminderBookmark}
-              />
+              {design.showDailyReminder && (
+                <DailyReminderCard
+                  reminder={dailyReminder}
+                  loading={reminderLoading}
+                  error={reminderError}
+                  language={language}
+                  customTitle={texts.dailyReminderTitle}
+                  isBookmarked={isReminderBookmarked}
+                  onRefresh={onRefreshReminder}
+                  onListen={onListenReminder}
+                  onToggleBookmark={onToggleReminderBookmark}
+                />
+              )}
 
               <div className="space-y-2.5">
                 {messages.length === 0 ? (
                   <p className="text-center text-sm font-semibold text-[#855c42] py-6 px-4">
-                    {copy.emptyHistory}
+                    {texts.emptyHistory}
                   </p>
                 ) : (
                   messages.map((msg) => {
