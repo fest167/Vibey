@@ -8,9 +8,12 @@ export interface SpeechSegment {
 }
 
 const ARABIC_RUN_REGEX =
-  /([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF][\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u200C\u200D\s،؛؟۝ۖۗۘۙۚۛۜ]*[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]|[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF])/g;
+  /([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF][\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u200C\u200D\u0640\s،؛؟۝ۖۗۘۙۚۛۜ]*[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]|[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF])/g;
 
 const ARABIC_DETECT_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
+const MALAYALAM_DETECT_REGEX = /[\u0D00-\u0D7F]/;
+const LATIN_RUN_REGEX =
+  /([A-Za-z][A-Za-z0-9'’\-]*(?:[\s,.:;!&/\-]+[A-Za-z0-9][A-Za-z0-9'’\-]*)*)/g;
 
 export function cleanTextForSpeech(raw: string): string {
   return raw
@@ -28,6 +31,7 @@ export function cleanTextForSpeech(raw: string): string {
 export function normalizeArabicForTts(arabicText: string): string {
   return arabicText
     .replace(/۝/g, '، ')
+    .replace(/\u0640/g, '')
     .replace(/[\u06D6-\u06DC\u06DF-\u06ED]/g, '')
     .replace(/\s*([،؛؟])\s*/g, '$1 ')
     .replace(/\s+/g, ' ')
@@ -119,6 +123,7 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
   const clean = cleanTextForSpeech(rawText);
   if (!clean) return [];
 
+  const textHasMalayalam = MALAYALAM_DETECT_REGEX.test(clean);
   const parts = clean.split(ARABIC_RUN_REGEX);
   const segments: SpeechSegment[] = [];
 
@@ -129,18 +134,40 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
     if (ARABIC_DETECT_REGEX.test(part)) {
       const normalizedAr = normalizeArabicForTts(part);
       if (!normalizedAr) continue;
-      const pieces = splitLongText(normalizedAr, 120, 170, segments.length === 0);
+      // Keep Arabic Duas together in longer uninterrupted phrases for crisp recitation flow
+      const pieces = splitLongText(normalizedAr, 340, 380, segments.length === 0);
       for (const piece of pieces) {
         segments.push({ text: piece, lang: 'ar' });
       }
-    } else {
-      // Strip stray separator punctuation left around extracted Arabic blocks
-      const rawNonAr = part.replace(/^[-–—:;,.\s()\[\]"']+|[-–—:;\s()\[\]"']+$/g, '').trim();
-      const cleanedNonAr = baseLang === 'ml' ? normalizeMalayalamForTts(rawNonAr) : rawNonAr;
-      if (!cleanedNonAr || !/[A-Za-z0-9\u0D00-\u0D7F]/.test(cleanedNonAr)) continue;
-      const pieces = splitLongText(cleanedNonAr, 80, 170, segments.length === 0);
+      continue;
+    }
+
+    // If overall text contains Malayalam, normalize "Vibey" -> "വൈബി" before script splitting
+    // so Malayalam sentences keep "വൈബി" while remaining English words/names split cleanly to English TTS.
+    const prepared = textHasMalayalam ? normalizeMalayalamForTts(part) : part;
+    const scriptChunks = prepared.split(LATIN_RUN_REGEX);
+
+    for (const rawSub of scriptChunks) {
+      const sub = rawSub
+        .replace(/^[-–—:;,.\s()\[\]"']+|[-–—:;\s()\[\]"']+$/g, '')
+        .trim();
+      if (!sub || !/[A-Za-z0-9\u0D00-\u0D7F]/.test(sub)) continue;
+
+      const subHasMl = MALAYALAM_DETECT_REGEX.test(sub);
+      const subHasEn = /[A-Za-z]/.test(sub);
+
+      let chunkLang: Language;
+      if (subHasMl) {
+        chunkLang = 'ml';
+      } else if (subHasEn) {
+        chunkLang = 'en';
+      } else {
+        chunkLang = textHasMalayalam ? 'ml' : baseLang;
+      }
+
+      const pieces = splitLongText(sub, 110, 190, segments.length === 0);
       for (const piece of pieces) {
-        segments.push({ text: piece, lang: baseLang });
+        segments.push({ text: piece, lang: chunkLang });
       }
     }
   }

@@ -378,7 +378,7 @@ export function speakVibeyText({
   const fetchChunkAudioOnce = async (segment: SpeechSegment): Promise<ChunkAudioData> => {
     const controller = new AbortController();
     activeAborts.add(controller);
-    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 16000);
     try {
       const res = await fetch('/api/tts', {
         method: 'POST',

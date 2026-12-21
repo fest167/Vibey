@@ -686,10 +686,10 @@ async function getEdgeTtsClient(voiceName: string): Promise<MsEdgeTTS> {
   }
   const initPromise = (async () => {
     const client = new MsEdgeTTS({
-      connectionTimeoutMs: 2000,
-      synthesisTimeoutMs: 3200,
+      connectionTimeoutMs: 4500,
+      synthesisTimeoutMs: 9000,
     });
-    await client.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    await client.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
     return client;
   })();
   edgeTtsClients.set(voiceName, initPromise);
@@ -775,10 +775,10 @@ async function synthesizeWithEdgeTts(
         : 'en-US-AnaNeural';
   const prosody =
     lang === 'ar'
-      ? { pitch: '+10%', rate: '-6%' }
+      ? { pitch: '+0%', rate: '-12%' }
       : lang === 'ml'
-        ? { pitch: '+38%', rate: '+9%' }
-        : { pitch: '+22%', rate: '+6%' };
+        ? { pitch: '+18%', rate: '+2%' }
+        : { pitch: '+18%', rate: '+4%' };
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -788,7 +788,7 @@ async function synthesizeWithEdgeTts(
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         audioStream.destroy(new Error('Edge TTS stream timeout'));
-      }, 3600);
+      }, 9500);
       audioStream.on('data', (chunk: Buffer | Uint8Array) => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
@@ -865,7 +865,7 @@ async function synthesizeWithGoogleTranslateTts(
   return {
     audioBase64: combined.toString('base64'),
     mimeType: 'audio/mpeg',
-    cutePitchRate: lang === 'ar' ? 1.06 : lang === 'ml' ? 1.2 : 1.16,
+    cutePitchRate: lang === 'ar' ? undefined : lang === 'ml' ? 1.08 : 1.1,
   };
 }
 
@@ -1548,32 +1548,31 @@ export async function synthesizeSpeechAudio(
   const synthPromise = (async (): Promise<TtsAudioResult> => {
     const hasArabic = containsArabicScript(text);
 
-    // If raw/hardware endpoint receives mixed non-Arabic + Arabic dua text,
-    // synthesize each script segment in its native voice and stitch MP3 frames cleanly.
-    if (lang !== 'ar' && hasArabic) {
-      const segments = splitSpeechSegments(text, lang);
-      const hasMixedScripts =
-        segments.some((s) => s.lang === 'ar') && segments.some((s) => s.lang !== 'ar');
-      if (hasMixedScripts) {
-        const partResults = await Promise.all(
-          segments.map((seg) => synthesizeSpeechAudio(seg.text, seg.lang, voice))
+    // Always route mixed Arabic + Malayalam + English text through segment synthesis
+    // so English words inside Malayalam or Arabic never hit the wrong voice.
+    const segments = splitSpeechSegments(text, lang === 'ar' ? 'en' : lang);
+    const distinctLangs = new Set(segments.map((s) => s.lang));
+    if (segments.length > 1 && distinctLangs.size > 1) {
+      const partResults = await Promise.all(
+        segments.map((seg) => synthesizeSpeechAudio(seg.text, seg.lang, voice))
+      );
+      if (partResults.every((p) => p.mimeType === 'audio/mpeg')) {
+        const combined = Buffer.concat(
+          partResults.map((p) => Buffer.from(p.audioBase64, 'base64'))
         );
-        if (partResults.every((p) => p.mimeType === 'audio/mpeg')) {
-          const combined = Buffer.concat(
-            partResults.map((p) => Buffer.from(p.audioBase64, 'base64'))
-          );
-          const merged: TtsAudioResult = {
-            audioBase64: combined.toString('base64'),
-            mimeType: 'audio/mpeg',
-          };
-          setCachedTts(cacheKey, merged);
-          return merged;
-        }
+        const merged: TtsAudioResult = {
+          audioBase64: combined.toString('base64'),
+          mimeType: 'audio/mpeg',
+        };
+        setCachedTts(cacheKey, merged);
+        return merged;
       }
     }
 
     const isArabicMode = lang === 'ar' || hasArabic;
-    const hasMalayalam = !isArabicMode && (containsMalayalamScript(text) || lang === 'ml');
+    const textHasMl = containsMalayalamScript(text);
+    const textHasEn = /[A-Za-z]{2,}/.test(text);
+    const hasMalayalam = !isArabicMode && (textHasMl || (lang === 'ml' && !textHasEn));
     const ttsText = hasMalayalam ? normalizeMalayalamForTts(text) : text;
 
     const sarvamKey = getSarvamKey();
