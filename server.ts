@@ -767,9 +767,9 @@ async function synthesizeWithEdgeTts(
   text: string,
   _lang: SpeechLanguage
 ): Promise<TtsAudioResult> {
-  // Single unified multilingual Vibey voice when Edge fallback runs, avoiding voice switches/delays
+  // Single unified cute multilingual Vibey voice when Edge fallback runs
   const voiceName = 'en-US-AvaMultilingualNeural';
-  const prosody = { pitch: '+16%', rate: '+2%' };
+  const prosody = { pitch: '+26%', rate: '+2%' };
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -1168,7 +1168,7 @@ async function synthesizeWithGemini(
   text: string,
   _lang: SpeechLanguage,
   voice?: string
-): Promise<{ audioBase64: string; mimeType: string }> {
+): Promise<TtsAudioResult> {
   if (!geminiAudioAi) {
     throw new Error('Gemini API client is not configured');
   }
@@ -1177,9 +1177,9 @@ async function synthesizeWithGemini(
   }
 
   const styleAnnotation =
-    'Speak continuously in ONE consistent, super cute, sweet feminine mascot voice (Vibey) across English, Malayalam, and Arabic with ZERO voice changes or awkward pauses. Always pronounce Vibey / Vye-bee strictly as "Vai-bee" (Malayalam വൈബി — NEVER "Vee-bee" or "Vibby"). Pronounce English clearly, Malayalam naturally, and recite Arabic phrases accurately and gently.';
+    'Speak continuously as VIBEY (pronounced Vai-bee / വൈബി) in an adorable, super cute, sweet, playful, bubbly young cartoon companion voice across English, Malayalam, and Arabic with joyful warmth, zero pauses between languages, clear English, natural Malayalam, and crystal-clear Arabic recitation.';
 
-  const chosenVoice = voice || 'Kore';
+  const chosenVoice = voice || 'Leda';
 
   let interaction;
   try {
@@ -1226,6 +1226,7 @@ async function synthesizeWithGemini(
   return {
     audioBase64: audio.data,
     mimeType: audio.mime_type || 'audio/wav',
+    cutePitchRate: 1.09,
   };
 }
 
