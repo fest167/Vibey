@@ -6,3 +6,4 @@ coverage/
 *.log
 .env*
 !.env.example
+firmware/vibey_esp32_wifi_ws/secrets.h

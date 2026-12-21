@@ -156,3 +156,14 @@ export async function pingWirelessDevice(): Promise<void> {
     body: JSON.stringify({ vibeyState: 'happy', mood: 'happy' }),
   });
 }
+
+export async function speakOnWirelessDevice(text: string, language: string): Promise<void> {
+  const res = await fetch('/api/hardware/speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, language }),
+  });
+  if (!res.ok) {
+    throw new Error('Failed to queue speech on wireless ESP32.');
+  }
+}

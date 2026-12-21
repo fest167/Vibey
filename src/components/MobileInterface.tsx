@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Baby,
   BookOpen,
   Bookmark,
   ChevronUp,
@@ -22,8 +21,6 @@ import { DailyReminderCard } from './DailyReminderCard';
 interface MobileInterfaceProps {
   language: Language;
   onChangeLanguage: (lang: Language) => void;
-  kidsMode: boolean;
-  onToggleKidsMode: () => void;
   isMuted: boolean;
   onToggleMute: () => void;
   vibeyState: VibeyState;
@@ -64,8 +61,6 @@ interface MobileInterfaceProps {
 export function MobileInterface({
   language,
   onChangeLanguage,
-  kidsMode,
-  onToggleKidsMode,
   isMuted,
   onToggleMute,
   vibeyState,
@@ -323,17 +318,6 @@ export function MobileInterface({
             <div className="flex items-center justify-between px-5 py-2.5 border-b border-[#f0dcc9]">
               <h2 className="text-lg font-extrabold text-[#4b2e1b]">{copy.historyTitle}</h2>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onToggleKidsMode}
-                  className={`min-h-[38px] px-3 rounded-full text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${kidsMode
-                    ? 'bg-amber-300/80 border-amber-400 text-[#4b2e1b]'
-                    : 'bg-white border-[#ebd2bc] text-[#7a5035]'
-                    }`}
-                >
-                  <Baby className="w-4 h-4" />
-                  <span>{copy.kidsMode}</span>
-                </button>
                 <button
                   type="button"
                   onClick={onClearChat}

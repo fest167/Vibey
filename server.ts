@@ -15,8 +15,12 @@ import type {
   VibeyState,
 } from './src/types.ts';
 import { computeHardwareActuatorState } from './src/utils/hardwareProtocol.ts';
-import { Esp32SerialBridge } from './server/serialBridge.ts';
-import { normalizeTtsAudioToPcm, wrapPcmAsWavBuffer } from './server/audioNormalizer.ts';
+import { DEFAULT_SERIAL_BAUD, Esp32SerialBridge } from './server/serialBridge.ts';
+import {
+  normalizeTtsAudioToPcm,
+  resampleMonoPcm,
+  wrapPcmAsWavBuffer,
+} from './server/audioNormalizer.ts';
 import { buildDuaKnowledgePrompt, COMPREHENSIVE_DUAS } from './src/data/comprehensiveDuas.ts';
 import {
   normalizeMalayalamForTts,
@@ -1706,6 +1710,8 @@ export function createApiApp(): express.Express {
     device: null,
     updatedAt: Date.now(),
   };
+  let pendingSpeechId = 0;
+  let pendingSpeechWav: Buffer | null = null;
   const hardwareSseClients = new Set<express.Response>();
 
   const broadcastHardware = (eventName: string, payload: unknown) => {
@@ -1799,12 +1805,14 @@ export function createApiApp(): express.Express {
       let wavBuf: Buffer | null = wrapPcmAsWavBuffer(pcmBuffer, sampleRate, 1, 16);
       let spkPcm: Buffer | null = null;
       try {
+        console.log(`[SERIAL AUDIO] Processing ${pcmBuffer.length} bytes at ${sampleRate} Hz (lang=${lang})`);
         updateHardwareState({ vibeyState: 'thinking', mood: 'standing', language: lang });
         const wavBase64 = wavBuf.toString('base64');
         wavBuf = null;
 
         const stt = await transcribeSpeechAudio(wavBase64, 'audio/wav', lang);
         const transcript = (stt.text || '').trim();
+        console.log(`[SERIAL AUDIO] Transcript: "${transcript}"`);
         if (!transcript) {
           updateHardwareState({ vibeyState: 'idle', mood: 'main' });
           return;
@@ -1828,14 +1836,14 @@ export function createApiApp(): express.Express {
         if (!hardwareState.isMuted) {
           const tts = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
           const norm = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-          spkPcm = norm.pcmBuffer;
+          spkPcm = resampleMonoPcm(norm.pcmBuffer, norm.sampleRate, 8000);
           updateHardwareState({
             vibeyState: 'talking',
             mood: chat.mood,
             language: chat.detectedLanguage,
             bubbleText: chat.reply,
           });
-          await serialBridge.streamSpeakerPcm(spkPcm, norm.sampleRate);
+          await serialBridge.streamSpeakerPcm(spkPcm, 8000);
         }
 
         updateHardwareState({
@@ -1853,6 +1861,10 @@ export function createApiApp(): express.Express {
       }
     },
   });
+
+  if (!process.env.VERCEL) {
+    serialBridge.setAutoConnect(true);
+  }
 
   app.use('/api/hardware', (_req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -1902,7 +1914,49 @@ export function createApiApp(): express.Express {
   });
 
   app.get('/api/hardware/state', (_req, res) => {
-    res.json(hardwareState);
+    res.json({
+      ...hardwareState,
+      pendingSpeechId,
+    });
+  });
+
+  app.post('/api/hardware/speak', async (req, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const lang: SpeechLanguage =
+      req.body?.language === 'ar' ? 'ar' : req.body?.language === 'ml' ? 'ml' : 'en';
+    if (!text) {
+      res.status(400).json({ error: 'Text is required.' });
+      return;
+    }
+    try {
+      const audio = await synthesizeSpeechAudio(text, lang);
+      const norm = await normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType);
+      const pcm44k = resampleMonoPcm(norm.pcmBuffer, norm.sampleRate, 44100);
+      pendingSpeechWav = wrapPcmAsWavBuffer(pcm44k, 44100, 1, 16);
+      pendingSpeechId += 1;
+      updateHardwareState({ vibeyState: 'talking', bubbleText: text });
+      console.log(`[ESP32-SPK] Queued speech #${pendingSpeechId} (${pendingSpeechWav.length} bytes @ 44100 Hz)`);
+      res.json({ ok: true, pendingSpeechId, bytes: pendingSpeechWav.length, sampleRate: 44100 });
+    } catch (err: unknown) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to synthesize WAV speech.',
+      });
+    }
+  });
+
+  app.get('/api/hardware/speech-audio', (_req, res) => {
+    if (!pendingSpeechWav || pendingSpeechWav.length < 44) {
+      res.status(404).json({ error: 'No pending speech audio.' });
+      return;
+    }
+    const wavBuf = pendingSpeechWav;
+    console.log(`[ESP32-SPK] Serving speech #${pendingSpeechId} (${wavBuf.length} bytes) to ESP32`);
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Content-Length', String(wavBuf.length));
+    res.send(wavBuf);
+    if (hardwareState.vibeyState === 'talking') {
+      updateHardwareState({ vibeyState: 'idle' });
+    }
   });
 
   app.post('/api/hardware/state', (req, res) => {
@@ -2006,7 +2060,7 @@ export function createApiApp(): express.Express {
     const baudRate =
       typeof body.baudRate === 'number' && Number.isFinite(body.baudRate) && body.baudRate > 0
         ? body.baudRate
-        : 115200;
+        : DEFAULT_SERIAL_BAUD;
     const autoConnect = typeof body.autoConnect === 'boolean' ? body.autoConnect : undefined;
 
     try {
@@ -2063,9 +2117,9 @@ export function createApiApp(): express.Express {
     try {
       const tts = await synthesizeSpeechAudio(text, lang);
       const norm = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-      spkPcm = norm.pcmBuffer;
-      await serialBridge.streamSpeakerPcm(spkPcm, norm.sampleRate);
-      res.json({ ok: true, sampleRate: norm.sampleRate, bytes: spkPcm.length });
+      spkPcm = resampleMonoPcm(norm.pcmBuffer, norm.sampleRate, 8000);
+      await serialBridge.streamSpeakerPcm(spkPcm, 8000);
+      res.json({ ok: true, sampleRate: 8000, bytes: spkPcm.length });
     } catch (err: unknown) {
       res.status(502).json({
         error: err instanceof Error ? err.message : 'Failed to stream speech to ESP32.',
@@ -2149,13 +2203,21 @@ export function createApiApp(): express.Express {
       });
 
       const wantWav = body.outputFormat === 'wav' || body.audioFormat === 'wav';
+      const streamOnly = body.streamOnly === true;
       let audio: { audioBase64: string; mimeType: string } | null = null;
       if (includeAudio && !hardwareState.isMuted) {
-        audio = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
-        if (wantWav) {
-          const norm = await normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType);
-          const wavBuf = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
-          audio = { audioBase64: wavBuf.toString('base64'), mimeType: 'audio/wav' };
+        if (streamOnly) {
+          const ttsAudio = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
+          const norm = await normalizeTtsAudioToPcm(ttsAudio.audioBase64, ttsAudio.mimeType);
+          pendingSpeechWav = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
+          pendingSpeechId += 1;
+        } else {
+          audio = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
+          if (wantWav) {
+            const norm = await normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType);
+            const wavBuf = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
+            audio = { audioBase64: wavBuf.toString('base64'), mimeType: 'audio/wav' };
+          }
         }
       }
 
@@ -2168,7 +2230,7 @@ export function createApiApp(): express.Express {
       });
 
       const snapshot = updateHardwareState({
-        vibeyState: audio ? 'talking' : 'idle',
+        vibeyState: audio || streamOnly ? 'talking' : 'idle',
         mood: chat.mood,
         language: chat.detectedLanguage,
         bubbleText: chat.reply,
@@ -2180,6 +2242,7 @@ export function createApiApp(): express.Express {
         mood: chat.mood,
         detectedLanguage: chat.detectedLanguage,
         actuator: snapshot.actuator,
+        pendingSpeechId: streamOnly ? pendingSpeechId : undefined,
         audioBase64: audio?.audioBase64 ?? null,
         mimeType: audio?.mimeType ?? null,
       });
@@ -2196,6 +2259,77 @@ export function createApiApp(): express.Express {
     }
   });
 
+  app.post(
+    '/api/hardware/converse-raw',
+    express.raw({ type: ['audio/wav', 'application/octet-stream'], limit: '2mb' }),
+    async (req, res) => {
+      const lang: Language = req.query.language === 'ml' ? 'ml' : hardwareState.language;
+      const kidsMode = hardwareState.kidsMode;
+      const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+
+      if (rawBody.length < 44) {
+        res.status(400).json({ error: 'Valid WAV audio body is required.' });
+        return;
+      }
+
+      try {
+        console.log(`[ESP32-RAW] Received ${rawBody.length} bytes WAV (lang=${lang})`);
+        updateHardwareState({ vibeyState: 'thinking', mood: 'standing', language: lang, kidsMode });
+
+        const stt = await transcribeSpeechAudio(rawBody.toString('base64'), 'audio/wav', lang);
+        const transcript = (stt.text || '').trim();
+        console.log(`[ESP32-RAW] Transcript: "${transcript}"`);
+
+        if (!transcript) {
+          updateHardwareState({ vibeyState: 'idle', mood: 'main' });
+          res.status(400).json({ error: 'Could not detect speech in audio.' });
+          return;
+        }
+
+        const chat = await runChatCompletion({
+          message: transcript.slice(0, 1500),
+          language: lang,
+          kidsMode,
+          history: [],
+        });
+
+        const tts = await synthesizeSpeechAudio(chat.reply, chat.detectedLanguage);
+        const norm = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
+        pendingSpeechWav = wrapPcmAsWavBuffer(norm.pcmBuffer, norm.sampleRate, 1, 16);
+        pendingSpeechId += 1;
+
+        broadcastHardware('serial_turn', {
+          transcript,
+          reply: chat.reply,
+          mood: chat.mood,
+          detectedLanguage: chat.detectedLanguage,
+          timestamp: Date.now(),
+        });
+
+        updateHardwareState({
+          vibeyState: 'talking',
+          mood: chat.mood,
+          language: chat.detectedLanguage,
+          bubbleText: chat.reply,
+        });
+
+        res.json({
+          transcript,
+          reply: chat.reply,
+          mood: chat.mood,
+          detectedLanguage: chat.detectedLanguage,
+          pendingSpeechId,
+        });
+      } catch (err: unknown) {
+        console.error('Error in /api/hardware/converse-raw:', err);
+        updateHardwareState({ vibeyState: 'idle', mood: 'sad' });
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Raw audio conversation failed.',
+        });
+      }
+    }
+  );
+
   app.post('/api/tts', async (req, res) => {
     const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     if (!rawText) {
@@ -2210,6 +2344,16 @@ export function createApiApp(): express.Express {
 
     try {
       const audio = await synthesizeSpeechAudio(rawText, lang, voice);
+      if (hardwareState.device && Date.now() - hardwareState.device.lastSeenAt < 30000) {
+        void normalizeTtsAudioToPcm(audio.audioBase64, audio.mimeType)
+          .then((norm) => {
+            const pcm44k = resampleMonoPcm(norm.pcmBuffer, norm.sampleRate, 44100);
+            pendingSpeechWav = wrapPcmAsWavBuffer(pcm44k, 44100, 1, 16);
+            pendingSpeechId += 1;
+            console.log(`[ESP32-SPK] Auto-queued /api/tts #${pendingSpeechId} (${pendingSpeechWav.length} bytes @ 44100 Hz)`);
+          })
+          .catch(() => {});
+      }
       if (rawFormat) {
         const buf = Buffer.from(audio.audioBase64, 'base64');
         res.setHeader('Content-Type', audio.mimeType);

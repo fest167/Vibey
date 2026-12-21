@@ -196,3 +196,61 @@ export async function normalizeTtsAudioToPcm(
 
   return decodeMp3ToMonoPcm(rawBuffer);
 }
+
+/**
+ * Resamples 16-bit mono PCM from `fromRate` to `toRate` using linear interpolation
+ * so hardware devices locked to 44100 Hz I2S never need to re-initialize their clock.
+ */
+export function resampleMonoPcm(
+  pcmBuffer: Buffer,
+  fromRate: number,
+  toRate: number
+): Buffer {
+  if (fromRate === toRate || fromRate <= 0 || toRate <= 0 || pcmBuffer.length < 4) {
+    return pcmBuffer;
+  }
+  const srcSamples = Math.floor(pcmBuffer.length / 2);
+  const dstSamples = Math.max(1, Math.round((srcSamples * toRate) / fromRate));
+  const out = Buffer.allocUnsafe(dstSamples * 2);
+  const ratio = (srcSamples - 1) / Math.max(1, dstSamples - 1);
+
+  for (let i = 0; i < dstSamples; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const s0 = pcmBuffer.readInt16LE(idx * 2);
+    const s1 = idx + 1 < srcSamples ? pcmBuffer.readInt16LE((idx + 1) * 2) : s0;
+    const val = Math.max(-32768, Math.min(32767, Math.round(s0 + (s1 - s0) * frac)));
+    out.writeInt16LE(val, i * 2);
+  }
+  return out;
+}
+
+/**
+ * Encodes 16-bit little-endian mono PCM into ITU-T G.711 u-law (8-bit, 1 byte/sample).
+ * At 8000 Hz this is 8000 bytes/sec, fitting cleanly inside 115200 baud USB Serial
+ * (11520 bytes/sec) with 44% headroom and zero byte-alignment glitches.
+ */
+export function encodePcm16ToUlaw(pcmBuffer: Buffer): Buffer {
+  const sampleCount = Math.floor(pcmBuffer.length / 2);
+  const out = Buffer.allocUnsafe(sampleCount);
+  const BIAS = 0x84;
+  const CLIP = 32635;
+
+  for (let i = 0; i < sampleCount; i++) {
+    const sample = pcmBuffer.readInt16LE(i * 2);
+    const sign = (sample >> 8) & 0x80;
+    let magnitude = sign ? -sample : sample;
+    if (magnitude > CLIP) magnitude = CLIP;
+    magnitude += BIAS;
+
+    let exponent = 7;
+    for (let expMask = 0x4000; (magnitude & expMask) === 0 && exponent > 0; exponent--) {
+      expMask >>= 1;
+    }
+    const mantissa = (magnitude >> (exponent + 3)) & 0x0f;
+    out[i] = ~(sign | (exponent << 4) | mantissa) & 0xff;
+  }
+
+  return out;
+}

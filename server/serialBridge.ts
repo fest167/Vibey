@@ -1,4 +1,5 @@
 import { SerialPort } from 'serialport';
+import { encodePcm16ToUlaw } from './audioNormalizer.ts';
 import type {
   HardwareDeviceInfo,
   HardwareEventPayload,
@@ -19,8 +20,12 @@ const VALID_INCOMING_EVENTS = new Set<HardwareEventType>([
   'heartbeat',
 ]);
 
+export const DEFAULT_SERIAL_BAUD = 115200;
 const LOG_LIMIT = 30;
 const AUTO_CONNECT_INTERVAL_MS = 4500;
+const FRAME_SYNC_0 = 0xaa;
+const FRAME_SYNC_1 = 0x55;
+const FRAME_CHK_MASK = 0x5a;
 
 function detectEsp32Chip(vendorId?: string, productId?: string, friendlyName?: string): {
   isLikelyEsp32: boolean;
@@ -48,6 +53,16 @@ function detectEsp32Chip(vendorId?: string, productId?: string, friendlyName?: s
   return { isLikelyEsp32: false };
 }
 
+function computeCrc16(buf: Buffer): number {
+  let crc = 0xffff;
+  for (let i = 0; i < buf.length; i++) {
+    crc ^= buf[i];
+    for (let j = 0; j < 8; j++) {
+      crc = (crc & 1) !== 0 ? (crc >>> 1) ^ 0xa001 : crc >>> 1;
+    }
+  }
+  return crc & 0xffff;
+}
 function formatSerialError(err: unknown, portPath: string): string {
   const raw = err instanceof Error ? err.message : String(err);
   if (/access denied|ebusy|permission denied/i.test(raw)) {
@@ -73,7 +88,7 @@ export class Esp32SerialBridge {
   private connected = false;
   private connecting = false;
   private portPath: string | null = null;
-  private baudRate = 115200;
+  private baudRate = DEFAULT_SERIAL_BAUD;
   private autoConnect = false;
   private preferredPort: string | null = null;
   private lastError: string | null = null;
@@ -84,6 +99,7 @@ export class Esp32SerialBridge {
   private autoConnectTimer: ReturnType<typeof setInterval> | null = null;
   private lastStateSentKey = '';
   private lastStateSentAt = 0;
+  private pendingStateSnapshot: HardwareStateSnapshot | null = null;
   private audioChunks: Buffer[] = [];
   private audioBytes = 0;
   private audioSampleRate = 16000;
@@ -190,7 +206,7 @@ export class Esp32SerialBridge {
 
   public async connect(
     targetPort?: string,
-    baudRate = 115200,
+    baudRate = DEFAULT_SERIAL_BAUD,
     autoConnect?: boolean
   ): Promise<SerialConnectionStatus> {
     if (typeof autoConnect === 'boolean') {
@@ -373,6 +389,8 @@ export class Esp32SerialBridge {
           const merged = Buffer.concat(chunks, total);
           chunks.length = 0;
           void this.callbacks.onAudioComplete(merged, rate, lang);
+        } else {
+          this.callbacks.onHardwareEvent({ type: 'wake', timestamp: Date.now() });
         }
         return;
       }
@@ -396,8 +414,22 @@ export class Esp32SerialBridge {
           lastSeenAt: this.lastHeartbeatAt,
         };
         if (type === 'hello') {
+          this.writeJson({
+            type: 'hello_ack',
+            protocol: '1.0',
+            sampleRate: 16000,
+            bitsPerSample: 16,
+            channels: 1,
+          });
           this.sendState(this.callbacks.getLatestSnapshot(), true);
         }
+        this.emitStatus();
+      }
+
+      if (type === 'spk_error') {
+        const reason = typeof parsed.reason === 'string' ? parsed.reason : 'Unknown speaker packet error';
+        this.lastError = `ESP32 speaker frame error (seq ${String(parsed.seq ?? '?')}): ${reason}`;
+        this.pushLog('error', this.lastError);
         this.emitStatus();
       }
 
@@ -421,7 +453,7 @@ export class Esp32SerialBridge {
   }
 
   private writeJson(payload: Record<string, unknown>): boolean {
-    if (!this.activePort || !this.activePort.isOpen) return false;
+    if (!this.activePort || !this.activePort.isOpen || this.isStreamingSpeaker) return false;
     const line = `${JSON.stringify(payload)}\n`;
     this.activePort.write(line, (err) => {
       if (err) {
@@ -442,13 +474,23 @@ export class Esp32SerialBridge {
     return ok;
   }
 
-  private writeLineAsync(line: string): Promise<void> {
+  private writeBufferAsync(data: string | Buffer, timeoutMs = 2500): Promise<void> {
     return new Promise((resolve, reject) => {
       if (!this.activePort || !this.activePort.isOpen) {
         reject(new Error('Serial port is not open.'));
         return;
       }
-      this.activePort.write(line, (err) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Serial write timed out.'));
+        }
+      }, timeoutMs);
+      this.activePort.write(data, (err) => {
+        clearTimeout(timer);
+        if (settled) return;
+        settled = true;
         if (err) {
           reject(err);
           return;
@@ -475,39 +517,87 @@ export class Esp32SerialBridge {
     if (!this.connected || !this.activePort?.isOpen || pcmBuffer.length === 0) return;
     if (this.isStreamingSpeaker) return;
     this.isStreamingSpeaker = true;
+    const startMs = Date.now();
     try {
-      this.pushLog('out', `{"type":"spk_start","sampleRate":${sampleRate},"bytes":${pcmBuffer.length}}`);
-      this.emitStatus();
-      await this.writeLineAsync(
-        `${JSON.stringify({ type: 'spk_start', sampleRate, channels: 1, bitsPerSample: 16 })}\n`
+      const encoded = encodePcm16ToUlaw(pcmBuffer);
+      const CHUNK_BYTES = 512; // 512 samples @ 8 kHz = 64 ms per frame (45 ms wire @ 115200 baud)
+      const totalChunks = Math.ceil(encoded.length / CHUNK_BYTES);
+      this.pushLog(
+        'out',
+        `{"type":"spk_start","mode":"ulaw","sampleRate":${sampleRate},"bytes":${encoded.length},"chunks":${totalChunks}}`
       );
+      this.emitStatus();
 
-      const CHUNK_BYTES = 1024;
-      for (let offset = 0; offset < pcmBuffer.length; offset += CHUNK_BYTES) {
+      await this.writeBufferAsync(
+        `${JSON.stringify({
+          type: 'spk_start',
+          mode: 'ulaw',
+          sampleRate,
+          channels: 1,
+          bitsPerSample: 8,
+          totalBytes: encoded.length,
+          totalChunks,
+        })}\n`
+      );
+      await new Promise((r) => setTimeout(r, 55));
+
+      let seq = 0;
+      const PREBUFFER_CHUNKS = 2;
+      const rateBytesPerSec = Math.max(8000, sampleRate);
+      let nextSendAtMs = Date.now();
+
+      for (let offset = 0; offset < encoded.length; offset += CHUNK_BYTES) {
         if (!this.connected || !this.activePort?.isOpen) break;
-        const slice = pcmBuffer.subarray(offset, Math.min(offset + CHUNK_BYTES, pcmBuffer.length));
-        await this.writeLineAsync(
-          `${JSON.stringify({ type: 'spk_chunk', data: slice.toString('base64') })}\n`
-        );
-        const chunkDurationMs = Math.max(
-          8,
-          Math.floor((slice.length / (Math.max(8000, sampleRate) * 2)) * 1000) - 2
-        );
-        await new Promise((r) => setTimeout(r, chunkDurationMs));
+        const slice = encoded.subarray(offset, Math.min(offset + CHUNK_BYTES, encoded.length));
+        const lenLo = slice.length & 0xff;
+        const lenHi = (slice.length >> 8) & 0xff;
+        const hdrChk = (lenLo ^ lenHi ^ FRAME_CHK_MASK) & 0xff;
+        const frame = Buffer.allocUnsafe(5 + slice.length);
+        frame[0] = FRAME_SYNC_0;
+        frame[1] = FRAME_SYNC_1;
+        frame[2] = lenLo;
+        frame[3] = lenHi;
+        frame[4] = hdrChk;
+        slice.copy(frame, 5);
+        await this.writeBufferAsync(frame, 3000);
+
+        const chunkDurationMs = (slice.length / rateBytesPerSec) * 1000;
+        if (seq >= PREBUFFER_CHUNKS) {
+          nextSendAtMs += chunkDurationMs;
+          const waitMs = Math.floor(nextSendAtMs - Date.now());
+          if (waitMs > 0) {
+            await new Promise((r) => setTimeout(r, waitMs));
+          }
+        } else {
+          await new Promise((r) => setTimeout(r, 8));
+          nextSendAtMs = Date.now();
+        }
+        seq += 1;
       }
 
       if (this.connected && this.activePort?.isOpen) {
-        await this.writeLineAsync('{"type":"spk_end"}\n');
+        const endFrame = Buffer.from([FRAME_SYNC_0, FRAME_SYNC_1, 0x00, 0x00, FRAME_CHK_MASK]);
+        await this.writeBufferAsync(endFrame, 2000);
       }
-      this.pushLog('out', '{"type":"spk_end"}');
+      this.pushLog('out', `{"type":"spk_end","elapsedMs":${Date.now() - startMs}}`);
       this.emitStatus();
     } finally {
       this.isStreamingSpeaker = false;
+      if (this.pendingStateSnapshot && this.connected && this.activePort?.isOpen) {
+        const deferred = this.pendingStateSnapshot;
+        this.pendingStateSnapshot = null;
+        this.sendState(deferred, true);
+      }
     }
   }
 
   public sendState(snapshot: HardwareStateSnapshot, force = false): void {
     if (!this.connected || !this.activePort?.isOpen) return;
+    if (this.isStreamingSpeaker) {
+      // Never splice state JSON into an active binary speaker audio stream
+      this.pendingStateSnapshot = snapshot;
+      return;
+    }
     const stateKey = [
       snapshot.vibeyState,
       snapshot.mood,

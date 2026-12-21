@@ -2,8 +2,8 @@ services:
   - type: web
     name: vibey-ws-audio
     runtime: node
-    plan: starter
-    buildCommand: npm install
+    plan: free
+    buildCommand: npm install --include=dev
     startCommand: npm run start:ws
     healthCheckPath: /health
     envVars:

@@ -17,11 +17,11 @@
  * Pinout:
  *   [INMP441 Microphone - I2S_NUM_0]
  *     VDD  -> 3.3V, GND -> GND, L/R -> GND
- *     BCLK -> GPIO 32, WS -> GPIO 25, SD -> GPIO 33
+ *     BCLK -> GPIO 32, WS -> GPIO 21, SD -> GPIO 33
  *
  *   [MAX98357A Speaker Amp - I2S_NUM_1]
  *     VIN  -> 5V (or 3.3V), GND -> GND
- *     BCLK -> GPIO 26, LRC -> GPIO 22, DIN -> GPIO 21
+ *     BCLK -> GPIO 26, LRC -> GPIO 25, DIN -> GPIO 22
  *
  *   [Controls & LEDs]
  *     GPIO 14 -> Push-to-Talk Button (to GND; hold to speak into ESP32 mic)
@@ -52,13 +52,13 @@ static const unsigned long SERIAL_BAUD = 921600;
 
 #define I2S_MIC_PORT       I2S_NUM_0
 #define I2S_MIC_BCLK       32
-#define I2S_MIC_WS         25
+#define I2S_MIC_WS         21
 #define I2S_MIC_SD         33
 
 #define I2S_SPK_PORT       I2S_NUM_1
 #define I2S_SPK_BCLK       26
-#define I2S_SPK_LRC        22
-#define I2S_SPK_DIN        21
+#define I2S_SPK_LRC        25
+#define I2S_SPK_DIN        22
 
 static const uint32_t MIC_SAMPLE_RATE   = 16000;
 static const size_t   MIC_CHUNK_SAMPLES = 384; // 768 PCM bytes -> ~1024 base64 chars
@@ -106,6 +106,8 @@ int16_t micPcm16[MIC_CHUNK_SAMPLES];
 char micB64Out[1600];
 uint8_t spkPcmDecode[2048];
 int16_t spkStereoOut[1024 * 2];
+float micDcOffset = 0.0f;
+int32_t micPeakLevel = 0;
 
 String extractJsonString(const String& json, const char* key) {
   String needle = String("\"") + key + "\":\"";
@@ -313,6 +315,7 @@ void startMicStreaming(bool fromButton) {
   isPttStreaming = true;
   pttFromPhysicalButton = fromButton;
   pttStartMs = millis();
+  micPeakLevel = 0;
   currentPattern = PATTERN_LISTENING_GLOW;
   targetBrightness = 220;
   Serial.println("{\"type\":\"audio_start\",\"sampleRate\":16000,\"channels\":1,\"bitsPerSample\":16}");
@@ -324,7 +327,9 @@ void stopMicStreaming() {
   pttFromPhysicalButton = false;
   currentPattern = PATTERN_THINKING_CHASE;
   targetBrightness = 190;
-  Serial.println("{\"type\":\"audio_end\"}");
+  Serial.print("{\"type\":\"audio_end\",\"peak\":");
+  Serial.print(micPeakLevel);
+  Serial.println("}");
 }
 
 void streamOneMicChunk() {
@@ -337,7 +342,10 @@ void streamOneMicChunk() {
   if (i2s_read(I2S_MIC_PORT, micRaw32, sizeof(micRaw32), &bytesRead, 20) == ESP_OK && bytesRead > 0) {
     size_t samples = bytesRead / 4;
     for (size_t i = 0; i < samples; i++) {
-      int32_t sample = constrain(micRaw32[i] >> 12, -32768, 32767);
+      float rawShifted = (float)(micRaw32[i] >> 12);
+      micDcOffset = micDcOffset * 0.995f + rawShifted * 0.005f;
+      int32_t sample = constrain((int32_t)(rawShifted - micDcOffset), -32768, 32767);
+      if (abs(sample) > micPeakLevel) micPeakLevel = abs(sample);
       micPcm16[i] = (int16_t)sample;
     }
     size_t outLen = 0;

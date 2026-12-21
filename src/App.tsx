@@ -24,11 +24,11 @@ import {
   fetchHardwareState,
   isWirelessDeviceOnline,
   publishHardwareState,
+  speakOnWirelessDevice,
   subscribeHardwareEvents,
   subscribeHardwareState,
 } from './utils/hardwareBridge';
 import {
-  controlSerialMic,
   fetchSerialStatus,
   speakOnSerialDevice,
   subscribeSerialStatus,
@@ -135,6 +135,7 @@ export default function App() {
   const [serialStatus, setSerialStatus] = useState<SerialConnectionStatus | null>(null);
   const serialConnectedRef = useRef(false);
   serialConnectedRef.current = Boolean(serialStatus?.connected);
+  const wirelessConnectedRef = useRef(false);
   const [wirelessDevice, setWirelessDevice] = useState<HardwareDeviceInfo | null>(null);
   const [wirelessNow, setWirelessNow] = useState(() => Date.now());
   const [treasuryItems, setTreasuryItems] = useState<TreasuryItem[]>(() => {
@@ -372,11 +373,48 @@ export default function App() {
         return;
       }
 
+      const startBrowserSpeech = () => {
+        setVibeyState('talking');
+        const speakCleanup = speakVibeyText({
+          text,
+          lang,
+          isMuted,
+          audioUrl,
+          onStart: () => {
+            setVibeyState('talking');
+          },
+          onBoundary: () => {
+            setTalkPulse((p) => p + 1);
+          },
+          onMissingMlVoice: () => {
+            setMissingMlVoiceNote(true);
+          },
+          onEnd: () => {
+            stopAmbient?.();
+            resetSleepTimer();
+            if (happyCelebrate) {
+              setVibeyState('happy');
+              setMood('happy');
+              stateTimerRef.current = window.setTimeout(() => {
+                setVibeyState('idle');
+                setMood('main');
+              }, 2200);
+            } else {
+              setVibeyState('idle');
+            }
+          },
+        });
+
+        speechCleanupRef.current = () => {
+          stopAmbient?.();
+          speakCleanup();
+        };
+      };
+
       if (serialConnectedRef.current) {
         setVibeyState('talking');
         void speakOnSerialDevice(text, lang)
-          .catch(() => {})
-          .finally(() => {
+          .then(() => {
             stopAmbient?.();
             if (happyCelebrate) {
               setVibeyState('happy');
@@ -387,45 +425,39 @@ export default function App() {
             } else {
               setVibeyState('idle');
             }
+          })
+          .catch((err) => {
+            console.warn('[ESP32-SPK] Falling back to browser speech:', err);
+            startBrowserSpeech();
           });
         return;
       }
 
-      setVibeyState('talking');
-      const speakCleanup = speakVibeyText({
-        text,
-        lang,
-        isMuted,
-        audioUrl,
-        onStart: () => {
-          setVibeyState('talking');
-        },
-        onBoundary: () => {
-          setTalkPulse((p) => p + 1);
-        },
-        onMissingMlVoice: () => {
-          setMissingMlVoiceNote(true);
-        },
-        onEnd: () => {
-          stopAmbient?.();
-          resetSleepTimer();
-          if (happyCelebrate) {
-            setVibeyState('happy');
-            setMood('happy');
+      if (wirelessConnectedRef.current) {
+        setVibeyState('talking');
+        void speakOnWirelessDevice(text, lang)
+          .then(() => {
             stateTimerRef.current = window.setTimeout(() => {
-              setVibeyState('idle');
-              setMood('main');
-            }, 2200);
-          } else {
-            setVibeyState('idle');
-          }
-        },
-      });
+              stopAmbient?.();
+              if (happyCelebrate) {
+                setVibeyState('happy');
+                stateTimerRef.current = window.setTimeout(() => {
+                  setVibeyState('idle');
+                  setMood('main');
+                }, 2200);
+              } else {
+                setVibeyState('idle');
+              }
+            }, 2500);
+          })
+          .catch((err) => {
+            console.warn('[ESP32-SPK] Falling back to browser speech:', err);
+            startBrowserSpeech();
+          });
+        return;
+      }
 
-      speechCleanupRef.current = () => {
-        stopAmbient?.();
-        speakCleanup();
-      };
+      startBrowserSpeech();
     },
     [isMuted, resetSleepTimer]
   );
@@ -900,28 +932,6 @@ export default function App() {
   const handleToggleMic = useCallback(async () => {
     resetSleepTimer();
 
-    if (serialConnectedRef.current) {
-      if (vibeyState === 'listening') {
-        setVibeyState('thinking');
-        setMood('standing');
-        void controlSerialMic('stop', language).catch(() => {
-          setVibeyState('idle');
-          setMood('main');
-        });
-        return;
-      }
-      if (vibeyState === 'thinking') return;
-      speechCleanupRef.current?.();
-      cancelSpeech();
-      setVibeyState('listening');
-      setMood('listening');
-      void controlSerialMic('start', language).catch(() => {
-        setVibeyState('idle');
-        setMood('main');
-      });
-      return;
-    }
-
     if (vibeyState === 'listening') {
       manualStopRef.current = true;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -1294,6 +1304,7 @@ export default function App() {
     Boolean(wirelessDevice?.lastSeenAt) &&
     wirelessNow - (wirelessDevice?.lastSeenAt ?? 0) < 25000 &&
     isWirelessDeviceOnline(wirelessDevice);
+  wirelessConnectedRef.current = wirelessConnected;
   const anyHardwareConnected = Boolean(serialStatus?.connected) || wirelessConnected;
   const activeHardwareLabel = serialStatus?.connected
     ? serialStatus.port
@@ -1304,8 +1315,6 @@ export default function App() {
   const sharedProps = {
     language,
     onChangeLanguage: handleChangeLanguage,
-    kidsMode,
-    onToggleKidsMode: () => setKidsMode((k) => !k),
     isMuted,
     onToggleMute: handleToggleMute,
     vibeyState,
@@ -1374,8 +1383,6 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         language={language}
         onChangeLanguage={handleChangeLanguage}
-        kidsMode={kidsMode}
-        onToggleKidsMode={() => setKidsMode((k) => !k)}
         isMuted={isMuted}
         onToggleMute={handleToggleMute}
         serialStatus={serialStatus}

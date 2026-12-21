@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import {
-  Baby,
   BookOpen,
   Bookmark,
   Mic,
@@ -19,8 +18,6 @@ import { DailyReminderCard } from './DailyReminderCard';
 interface LaptopInterfaceProps {
   language: Language;
   onChangeLanguage: (lang: Language) => void;
-  kidsMode: boolean;
-  onToggleKidsMode: () => void;
   isMuted: boolean;
   onToggleMute: () => void;
   vibeyState: VibeyState;
@@ -61,8 +58,6 @@ interface LaptopInterfaceProps {
 export function LaptopInterface({
   language,
   onChangeLanguage,
-  kidsMode,
-  onToggleKidsMode,
   isMuted,
   onToggleMute,
   vibeyState,
@@ -149,18 +144,6 @@ export function LaptopInterface({
               മലയാളം
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={onToggleKidsMode}
-            className={`px-3.5 py-2 rounded-full text-xs font-extrabold flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${kidsMode
-              ? 'bg-amber-300/80 border-amber-400 text-[#4b2e1b]'
-              : 'bg-white/80 border-[#e6ccb3] text-[#7a5035] hover:bg-white'
-              }`}
-          >
-            <Baby className="w-4 h-4" />
-            <span>{copy.kidsMode}</span>
-          </button>
 
           <button
             type="button"

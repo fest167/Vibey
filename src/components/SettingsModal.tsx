@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   Activity,
-  Baby,
   CheckCircle2,
   Cpu,
   Eye,
@@ -41,8 +40,6 @@ interface SettingsModalProps {
   onClose: () => void;
   language: Language;
   onChangeLanguage: (lang: Language) => void;
-  kidsMode: boolean;
-  onToggleKidsMode: () => void;
   isMuted: boolean;
   onToggleMute: () => void;
   serialStatus: SerialConnectionStatus | null;
@@ -52,7 +49,7 @@ interface SettingsModalProps {
   onRefreshWireless: () => void;
 }
 
-const BAUD_OPTIONS = [115200, 921600, 9600, 57600, 230400, 460800];
+const BAUD_OPTIONS = [115200, 230400, 460800, 921600, 57600, 9600];
 const SETTINGS_UNLOCK_KEY = 'vibey_settings_unlocked';
 const WS_URL_STORAGE_KEY = 'vibey_ws_server_url';
 
@@ -61,8 +58,6 @@ export function SettingsModal({
   onClose,
   language,
   onChangeLanguage,
-  kidsMode,
-  onToggleKidsMode,
   isMuted,
   onToggleMute,
   serialStatus,
@@ -85,12 +80,12 @@ export function SettingsModal({
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [ports, setPorts] = useState<SerialPortOption[]>([]);
   const [selectedPort, setSelectedPort] = useState<string>('');
-  const [baudRate, setBaudRate] = useState<number>(921600);
+  const [baudRate, setBaudRate] = useState<number>(115200);
   const [loadingPorts, setLoadingPorts] = useState(false);
   const [busyAction, setBusyAction] = useState<'connect' | 'disconnect' | 'ping' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pingSuccess, setPingSuccess] = useState(false);
-  const [connectionMode, setConnectionMode] = useState<'wireless' | 'usb'>('wireless');
+  const [connectionMode, setConnectionMode] = useState<'wireless' | 'usb'>('usb');
   const [wsServerUrl, setWsServerUrl] = useState<string>(() => {
     try {
       return localStorage.getItem(WS_URL_STORAGE_KEY) || 'http://localhost:3001';
@@ -135,7 +130,7 @@ export function SettingsModal({
     if (serialStatus?.port) {
       setSelectedPort(serialStatus.port);
     }
-    if (serialStatus?.baudRate) {
+    if (serialStatus?.connected && serialStatus?.baudRate) {
       setBaudRate(serialStatus.baudRate);
     }
     void loadPorts();
@@ -827,19 +822,6 @@ export function SettingsModal({
                   മലയാളം
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={onToggleKidsMode}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold flex items-center gap-1.5 border cursor-pointer ${
-                  kidsMode
-                    ? 'bg-amber-300/80 border-amber-400 text-[#4b2e1b]'
-                    : 'bg-[#fffaf3] border-[#e6ccb3] text-[#7a5035]'
-                }`}
-              >
-                <Baby className="w-4 h-4" />
-                <span>{isMl ? 'കിഡ്സ് മോഡ്' : 'Kids Mode'}</span>
-              </button>
 
               <button
                 type="button"
