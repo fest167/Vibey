@@ -61,7 +61,7 @@
 
 // ---------------- Device Identity ----------------
 static const char* DEVICE_ID           = "vibey-robo-01";
-static const char* FIRMWARE_VERSION    = "6.1.0-wifi-wss";
+static const char* FIRMWARE_VERSION    = "6.2.0-wifi-wss";
 static const unsigned long SERIAL_BAUD = 115200;
 
 // ---------------- Pin Definitions ----------------
@@ -84,8 +84,8 @@ static const unsigned long SERIAL_BAUD = 115200;
 
 // ---------------- Audio Settings ----------------
 static const uint32_t MIC_SAMPLE_RATE    = 16000;
-static const uint32_t I2S_SPK_HW_RATE    = 44100; // Verified MAX98357A hardware clock
-static const float    MAX_SPEAKER_GAIN   = 1.15f; // Paired with server RMS loudness boost + soft limiter
+static const uint32_t I2S_SPK_HW_RATE    = 24000; // Native TTS sample rate (zero resampling aliasing!)
+static const float    MAX_SPEAKER_GAIN   = 1.00f; // Unity 1:1 clean digital output; use MAX98357A GAIN pin for hardware boost
 static const size_t   MIC_FRAME_SAMPLES  = 512;   // 512 samples = 1024 bytes = 32 ms @ 16 kHz
 static const unsigned long MAX_PTT_MS    = 11500; // Keep under server's 12s limit
 static const unsigned long HEARTBEAT_MS  = 20000; // Keeps WS alive cleanly
@@ -112,7 +112,8 @@ Preferences vibeyPrefs;
 uint8_t speakerVolumePct = 100; // 0..100, persisted in NVS flash
 bool micInitialized     = false;
 bool spkInitialized     = false;
-uint32_t streamInRate   = 24000;
+uint32_t currentSpkHwRate = 0;
+uint32_t streamInRate     = 24000;
 int16_t prevInSample    = 0;
 float resamplePhase     = 0.0f;
 bool isStreamingMic     = false;
@@ -230,7 +231,17 @@ bool initMic() {
 }
 
 bool initSpeaker(uint32_t sampleRate) {
-  if (spkInitialized) return true;
+  if (spkInitialized && currentSpkHwRate == sampleRate) return true;
+  if (spkInitialized) {
+    if (i2sSpk.configureTX(sampleRate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO)) {
+      currentSpkHwRate = sampleRate;
+      Serial.printf("[SPK] Switched MAX98357A clock to native %lu Hz\n", (unsigned long)sampleRate);
+      return true;
+    }
+    Serial.printf("[SPK] configureTX(%lu) failed; keeping %lu Hz with resampler\n",
+                  (unsigned long)sampleRate, (unsigned long)currentSpkHwRate);
+    return true;
+  }
   i2sSpk.setPins(I2S_SPK_BCLK, I2S_SPK_LRC, I2S_SPK_DIN);
   if (!i2sSpk.begin(
         I2S_MODE_STD,
@@ -241,7 +252,9 @@ bool initSpeaker(uint32_t sampleRate) {
     return false;
   }
   spkInitialized = true;
-  Serial.println("[SPK] MAX98357A ready (BCLK=26, LRC=25, DIN=22, 44.1kHz stereo)");
+  currentSpkHwRate = sampleRate;
+  Serial.printf("[SPK] MAX98357A ready (BCLK=26, LRC=25, DIN=22, %lu Hz stereo)\n",
+                (unsigned long)sampleRate);
   return true;
 }
 
@@ -259,10 +272,10 @@ void writeI2sAll(const uint8_t* data, size_t lenBytes) {
 }
 
 void writeI2sSilence(uint32_t durationMs) {
-  if (!spkInitialized) return;
+  if (!spkInitialized || currentSpkHwRate == 0) return;
   int16_t zeros[256 * 2];
   memset(zeros, 0, sizeof(zeros));
-  uint32_t totalFrames = (I2S_SPK_HW_RATE * durationMs) / 1000;
+  uint32_t totalFrames = (currentSpkHwRate * durationMs) / 1000;
   while (totalFrames > 0) {
     uint32_t batch = (totalFrames > 256) ? 256 : totalFrames;
     writeI2sAll((const uint8_t*)zeros, batch * 4);
@@ -271,16 +284,16 @@ void writeI2sSilence(uint32_t durationMs) {
 }
 
 void playToneHz(float frequencyHz, uint32_t durationMs, int16_t amplitude) {
-  if (!spkInitialized) return;
+  if (!spkInitialized || currentSpkHwRate == 0) return;
   int16_t stereo[256 * 2];
-  uint32_t totalFrames = (I2S_SPK_HW_RATE * durationMs) / 1000;
+  uint32_t totalFrames = (currentSpkHwRate * durationMs) / 1000;
   uint32_t frameIdx = 0;
 
   while (frameIdx < totalFrames) {
     uint32_t batch = totalFrames - frameIdx;
     if (batch > 256) batch = 256;
     for (uint32_t i = 0; i < batch; i++) {
-      float t = (float)(frameIdx + i) / (float)I2S_SPK_HW_RATE;
+      float t = (float)(frameIdx + i) / (float)currentSpkHwRate;
       int16_t s = (int16_t)(sinf(2.0f * PI * frequencyHz * t) * (float)amplitude);
       stereo[i * 2] = s;
       stereo[i * 2 + 1] = s;
@@ -415,10 +428,33 @@ void runMicSelfTest() {
 }
 
 void playMonoPcm(const uint8_t* data, size_t len) {
-  if (!spkInitialized || len < 2) return;
+  if (!spkInitialized || len < 2 || currentSpkHwRate == 0) return;
   size_t totalSamples = len / 2;
-  const float step = (float)streamInRate / (float)I2S_SPK_HW_RATE;
   const float volScale = computeVolumeScale();
+
+  // Fast bit-clean native path: ZERO resampling aliasing when hardware clock matches stream rate
+  if (currentSpkHwRate == streamInRate) {
+    size_t idx = 0;
+    while (idx < totalSamples) {
+      size_t batch = totalSamples - idx;
+      if (batch > 1024) batch = 1024;
+      for (size_t i = 0; i < batch; i++) {
+        size_t pos = (idx + i) * 2;
+        int16_t sample = (int16_t)(data[pos] | (data[pos + 1] << 8));
+        int16_t scaled = (volScale == 1.0f)
+                           ? sample
+                           : (int16_t)constrain((int32_t)((float)sample * volScale), -32768, 32767);
+        spkStereoOut[i * 2] = scaled;
+        spkStereoOut[i * 2 + 1] = scaled;
+      }
+      writeI2sAll((const uint8_t*)spkStereoOut, batch * 4);
+      idx += batch;
+    }
+    return;
+  }
+
+  // Fallback linear resampler if configureTX could not match incoming rate
+  const float step = (float)streamInRate / (float)currentSpkHwRate;
   size_t outCount = 0;
 
   for (size_t i = 0; i < totalSamples; i++) {
@@ -426,7 +462,7 @@ void playMonoPcm(const uint8_t* data, size_t len) {
     float delta = (float)(curSample - prevInSample);
     while (resamplePhase < 1.0f) {
       float interp = (float)prevInSample + delta * resamplePhase;
-      int16_t scaled = applyGainAndSoftLimit(interp * volScale);
+      int16_t scaled = (int16_t)constrain((int32_t)(interp * volScale), -32768, 32767);
       spkStereoOut[outCount * 2] = scaled;
       spkStereoOut[outCount * 2 + 1] = scaled;
       outCount++;
@@ -662,6 +698,7 @@ void handleWsTextMessage(const String& msg) {
   }
   if (type == "audio_start") {
     streamInRate = (uint32_t)constrain(extractJsonInt(msg, "sampleRate", 24000), 8000, 48000);
+    initSpeaker(streamInRate);
     int startVol = extractJsonInt(msg, "volume", -1);
     if (startVol >= 0 && startVol <= 100) {
       speakerVolumePct = (uint8_t)startVol;
@@ -671,14 +708,15 @@ void handleWsTextMessage(const String& msg) {
     String reply = extractJsonString(msg, "reply");
     if (transcript.length() > 0) Serial.printf("[YOU] %s\n", transcript.c_str());
     if (reply.length() > 0) Serial.printf("[VIBEY] %s\n", reply.c_str());
-    Serial.printf("[SPK] Playing %d bytes @ %lu Hz (vol=%u%%)\n", totalBytes, (unsigned long)streamInRate, speakerVolumePct);
+    Serial.printf("[SPK] Playing %d bytes @ %lu Hz (hw=%lu Hz, vol=%u%%)\n",
+                  totalBytes, (unsigned long)streamInRate, (unsigned long)currentSpkHwRate, speakerVolumePct);
 
     isPlayingAudio = true;
     prevInSample = 0;
     resamplePhase = 0.0f;
     currentPattern = PATTERN_TALK_BLINK;
     targetBrightness = 255;
-    writeI2sSilence(35);
+    writeI2sSilence(80);
     return;
   }
   if (type == "audio_end") {

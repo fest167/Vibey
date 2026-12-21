@@ -227,51 +227,51 @@ export function resampleMonoPcm(
 }
 
 /**
- * Removes DC offset, boosts quiet TTS speech to a loud, clear target RMS (~7200 / -13 dBFS),
- * and applies a smooth soft-limiter knee so MAX98357A plays at maximum volume without clipping.
+ * Cleans up TTS speech for small MAX98357A speakers:
+ * 1. Applies a gentle 180 Hz high-pass filter to remove DC & muddy bass that makes small speakers buzz.
+ * 2. Applies peak-safe loudness normalization (target RMS ~4800, peak capped at ~26500 / 81%)
+ *    so quiet voices are boosted cleanly while already-loud voices (like Gemini TTS) have ZERO harsh clipping.
  */
-export function boostPcmLoudness(pcmBuffer: Buffer): Buffer {
+export function boostPcmLoudness(pcmBuffer: Buffer, sampleRate = 24000): Buffer {
   const sampleCount = Math.floor(pcmBuffer.length / 2);
   if (sampleCount < 16) return pcmBuffer;
 
-  let mean = 0;
-  for (let i = 0; i < sampleCount; i++) {
-    mean += pcmBuffer.readInt16LE(i * 2);
-  }
-  mean /= sampleCount;
+  // 1st-order high-pass filter (~180 Hz cutoff) to remove DC + sub-bass mud
+  const fc = 180;
+  const dt = 1 / Math.max(8000, sampleRate);
+  const rc = 1 / (2 * Math.PI * fc);
+  const alpha = rc / (rc + dt);
 
+  const filtered = new Float32Array(sampleCount);
+  let prevIn = pcmBuffer.readInt16LE(0);
+  let prevOut = 0;
   let sumSq = 0;
   let peak = 0;
+
   for (let i = 0; i < sampleCount; i++) {
-    const s = pcmBuffer.readInt16LE(i * 2) - mean;
-    const abs = Math.abs(s);
-    if (abs > peak) peak = abs;
-    sumSq += s * s;
+    const x = pcmBuffer.readInt16LE(i * 2);
+    const y = alpha * (prevOut + x - prevIn);
+    prevIn = x;
+    prevOut = y;
+    filtered[i] = y;
+    const absY = Math.abs(y);
+    if (absY > peak) peak = absY;
+    sumSq += y * y;
   }
 
   const rms = Math.sqrt(sumSq / sampleCount);
-  // Leave near-silent buffers alone so noise isn't amplified
   if (rms < 80 || peak < 300) return pcmBuffer;
 
-  const targetRms = 7600;
-  const maxGain = 4.5;
-  const gain = Math.min(maxGain, Math.max(1.0, targetRms / rms));
+  // Boost quiet voices cleanly, NEVER squash already-loud voices into clipping
+  const targetRms = 5200;
+  const targetPeakCeiling = 26500; // ~-1.8 dBFS headroom for crystal-clear transients
+  const desiredGain = targetRms / rms;
+  const peakSafeGain = targetPeakCeiling / peak;
+  const gain = Math.min(3.0, Math.min(desiredGain, peakSafeGain));
 
   const out = Buffer.allocUnsafe(sampleCount * 2);
-  const fullScale = 32767;
-  const knee = 0.72 * fullScale;
-  const headroom = fullScale - knee;
-
   for (let i = 0; i < sampleCount; i++) {
-    const x = (pcmBuffer.readInt16LE(i * 2) - mean) * gain;
-    const absX = Math.abs(x);
-    let y = x;
-    if (absX > knee) {
-      const sign = x < 0 ? -1 : 1;
-      const excess = (absX - knee) / headroom;
-      y = sign * (knee + headroom * Math.tanh(excess));
-    }
-    const clamped = Math.max(-32768, Math.min(32767, Math.round(y)));
+    const clamped = Math.max(-32768, Math.min(32767, Math.round(filtered[i] * gain)));
     out.writeInt16LE(clamped, i * 2);
   }
 

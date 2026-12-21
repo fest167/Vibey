@@ -304,7 +304,7 @@ async function processCompletedAudioTurn(ws: WebSocket, session: DeviceSession):
     );
 
     const normalized = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-    normalizedPcm = boostPcmLoudness(normalized.pcmBuffer);
+    normalizedPcm = boostPcmLoudness(normalized.pcmBuffer, normalized.sampleRate);
 
     void notifyPublicApiTurn({
       transcript,
@@ -362,7 +362,7 @@ async function handleCuteVoiceRequest(ws: WebSocket, session: DeviceSession): Pr
       'Cute voice TTS'
     );
     const normalized = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-    pcmBuf = boostPcmLoudness(normalized.pcmBuffer);
+    pcmBuf = boostPcmLoudness(normalized.pcmBuffer, normalized.sampleRate);
 
     await streamNormalizedAudioToDevice(ws, pcmBuf, {
       sampleRate: normalized.sampleRate,
@@ -497,7 +497,7 @@ function startWsAudioServer(): void {
               'Relay TTS'
             );
             const normalized = await normalizeTtsAudioToPcm(tts.audioBase64, tts.mimeType);
-            pcmBuf = boostPcmLoudness(normalized.pcmBuffer);
+            pcmBuf = boostPcmLoudness(normalized.pcmBuffer, normalized.sampleRate);
 
             await streamNormalizedAudioToDevice(targetWs, pcmBuf, {
               sampleRate: normalized.sampleRate,
