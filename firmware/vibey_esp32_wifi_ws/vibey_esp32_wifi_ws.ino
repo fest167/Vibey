@@ -445,17 +445,20 @@ bool wsReadExact(uint8_t* buf, size_t len, unsigned long timeoutMs) {
   size_t got = 0;
   unsigned long startMs = millis();
   while (got < len) {
-    int avail = wsClient->available();
-    if (avail > 0) {
-      int n = wsClient->read(buf + got, len - got);
-      if (n > 0) {
-        got += (size_t)n;
-        startMs = millis();
-        continue;
-      }
+    int n = wsClient->read(buf + got, len - got);
+    if (n > 0) {
+      got += (size_t)n;
+      startMs = millis();
+      continue;
     }
-    if (!wsClient->connected()) return false;
-    if (millis() - startMs >= timeoutMs) return false;
+    if (wsClient->available() <= 0 && !wsClient->connected()) {
+      Serial.printf("[WS_DBG] socket closed while reading (%u/%u)\n", (unsigned)got, (unsigned)len);
+      return false;
+    }
+    if (millis() - startMs >= timeoutMs) {
+      Serial.printf("[WS_DBG] read timeout (%u/%u after %lums)\n", (unsigned)got, (unsigned)len, timeoutMs);
+      return false;
+    }
     updateAntennaLeds();
     delay(1);
   }
@@ -641,7 +644,7 @@ void handleWsTextMessage(const String& msg) {
 
 void wsPollIncoming() {
   if (!wsConnected || !wsClient) return;
-  if (!wsClient->connected()) {
+  if (wsClient->available() <= 0 && !wsClient->connected()) {
     Serial.println("[WS] Disconnected from server.");
     wsClose();
     return;
@@ -649,7 +652,7 @@ void wsPollIncoming() {
 
   while (wsClient && wsClient->available() >= 2) {
     uint8_t hdr[2];
-    if (!wsReadExact(hdr, 2, 1000)) {
+    if (!wsReadExact(hdr, 2, 2000)) {
       wsClose();
       return;
     }
@@ -710,7 +713,7 @@ void wsPollIncoming() {
       uint64_t offset = 0;
       while (rem > 0) {
         size_t batch = (size_t)min(rem, (uint64_t)sizeof(wsRxBuf));
-        if (!wsReadExact(wsRxBuf, batch, 2500)) { wsClose(); return; }
+        if (!wsReadExact(wsRxBuf, batch, 8000)) { wsClose(); return; }
         if (masked) {
           for (size_t i = 0; i < batch; i++) wsRxBuf[i] ^= maskKey[(offset + i) & 3];
         }
@@ -729,7 +732,7 @@ void wsPollIncoming() {
       uint64_t offset = 0;
       while (rem > 0) {
         size_t batch = (size_t)min(rem, (uint64_t)sizeof(wsRxBuf));
-        if (!wsReadExact(wsRxBuf, batch, 2000)) { wsClose(); return; }
+        if (!wsReadExact(wsRxBuf, batch, 5000)) { wsClose(); return; }
         if (masked) {
           for (size_t i = 0; i < batch; i++) wsRxBuf[i] ^= maskKey[(offset + i) & 3];
         }
@@ -892,6 +895,7 @@ void handleSerialCommands() {
       else if (serialCmdBuffer == "start") { pttWasManual = true; startMicStream(); }
       else if (serialCmdBuffer == "stop") stopMicStream();
       else if (serialCmdBuffer == "cute" && wsConnected) {
+        Serial.println("[WS] Requesting cute voice from Render...");
         wsSendText(String("{\"type\":\"cute_voice\",\"deviceId\":\"") + DEVICE_ID +
                    "\",\"language\":\"" + VIBEY_LANGUAGE + "\"}");
       } else if (serialCmdBuffer == "status") printStatus();
