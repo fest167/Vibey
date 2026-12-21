@@ -769,16 +769,16 @@ async function synthesizeWithEdgeTts(
 ): Promise<TtsAudioResult> {
   const voiceName =
     lang === 'ar'
-      ? 'ar-SA-HamedNeural'
+      ? 'ar-SA-ZariyahNeural'
       : lang === 'ml'
         ? 'ml-IN-SobhanaNeural'
         : 'en-US-AnaNeural';
   const prosody =
     lang === 'ar'
-      ? { pitch: '+0%', rate: '-10%' }
+      ? { pitch: '+14%', rate: '-8%' }
       : lang === 'ml'
-        ? { pitch: '+18%', rate: '+2%' }
-        : { pitch: '+18%', rate: '+4%' };
+        ? { pitch: '+20%', rate: '+3%' }
+        : { pitch: '+26%', rate: '+6%' };
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -1189,12 +1189,12 @@ async function synthesizeWithGemini(
   const isMalayalam = !isArabic && (containsMalayalamScript(text) || lang === 'ml');
 
   const styleAnnotation = isArabic
-    ? 'Authentic, crystal-clear Classical Arabic recitation with accurate articulation and natural calm pace'
+    ? 'Sweet, cute, cheerful, crystal-clear Classical Arabic dua recitation at a gentle unhurried pace'
     : isMalayalam
       ? 'Warm, sweet, cheerful Malayalam speaking tone with natural intonation'
-      : 'Cute, cheerful, warm, playful speaking tone';
+      : 'Super cute, sweet, cheerful, playful companion voice';
 
-  const chosenVoice = voice || (isArabic ? 'Orus' : isMalayalam ? 'Kore' : 'Puck');
+  const chosenVoice = voice || (isArabic ? 'Leda' : isMalayalam ? 'Kore' : 'Puck');
 
   let interaction;
   try {
@@ -1299,7 +1299,7 @@ async function synthesizeWithGoogleCloudTts(
   const langCode = isArabic ? 'ar-XA' : lang === 'ml' ? 'ml-IN' : 'en-US';
   const voiceName =
     isArabic
-      ? 'ar-XA-Wavenet-B'
+      ? 'ar-XA-Wavenet-A'
       : lang === 'ml'
         ? 'ml-IN-Standard-A'
         : 'en-US-Journey-F';
@@ -1315,8 +1315,8 @@ async function synthesizeWithGoogleCloudTts(
       },
       audioConfig: {
         audioEncoding: 'MP3',
-        speakingRate: isArabic ? 0.92 : 1.0,
-        pitch: isArabic ? 0 : 1.2,
+        speakingRate: isArabic ? 0.94 : 1.04,
+        pitch: isArabic ? 2.5 : 2.0,
       },
     }),
   });
