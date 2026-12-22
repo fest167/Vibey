@@ -7,7 +7,21 @@ import {
 } from './speechSegments';
 
 let sharedAudioCtx: AudioContext | null = null;
+let sharedHtmlAudio: HTMLAudioElement | null = null;
 let audioUnlocked = false;
+let htmlAudioUnlocked = false;
+
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function getSharedHtmlAudio(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!sharedHtmlAudio) {
+    sharedHtmlAudio = new Audio();
+    sharedHtmlAudio.preload = 'auto';
+  }
+  return sharedHtmlAudio;
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -22,26 +36,43 @@ function getAudioContext(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-/** Unlocks Web Audio playback on iOS/mobile browsers during a user gesture. */
+/** Unlocks both Web Audio and a reusable HTMLAudioElement on any user gesture so delayed async playback never triggers NotAllowedError. */
 export function unlockAudioPlayback(): void {
   const ctx = getAudioContext();
-  if (!ctx) return;
-  try {
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
-    }
-    if (!audioUnlocked) {
-      const buffer = ctx.createBuffer(1, 1, 22050);
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(ctx.destination);
-      source.start(0);
-      if (ctx.state === 'running') {
-        audioUnlocked = true;
+  if (ctx) {
+    try {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
       }
+      if (!audioUnlocked) {
+        const buffer = ctx.createBuffer(1, 1, 22050);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start(0);
+        if (ctx.state === 'running') {
+          audioUnlocked = true;
+        }
+      }
+    } catch {
+      // Ignore if browser blocks before first gesture
     }
-  } catch {
-    // Ignore if browser blocks before first gesture
+  }
+
+  const htmlAudio = getSharedHtmlAudio();
+  if (htmlAudio && !htmlAudioUnlocked) {
+    try {
+      htmlAudio.src = SILENT_WAV_DATA_URI;
+      const p = htmlAudio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          htmlAudioUnlocked = true;
+          htmlAudio.pause();
+        }).catch(() => {});
+      }
+    } catch {
+      // Ignore if not yet inside a direct gesture
+    }
   }
 }
 
@@ -287,8 +318,14 @@ export function speakVibeyText({
       activeSource = null;
     }
     if (activeAudio) {
+      activeAudio.onended = null;
+      activeAudio.onerror = null;
       activeAudio.pause();
-      activeAudio.currentTime = 0;
+      try {
+        activeAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
       activeAudio = null;
     }
     revokeObjectUrl();
@@ -421,9 +458,16 @@ export function speakVibeyText({
       return await fetchChunkAudioOnce(segment);
     } catch (err) {
       if (cancelled) throw err;
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 150));
       if (cancelled) throw err;
-      return await fetchChunkAudioOnce(segment);
+      try {
+        return await fetchChunkAudioOnce(segment);
+      } catch (err2) {
+        if (cancelled) throw err2;
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 350));
+        if (cancelled) throw err2;
+        return await fetchChunkAudioOnce(segment);
+      }
     }
   };
 
@@ -533,39 +577,39 @@ export function speakVibeyText({
             if (ctx.state === 'suspended') {
               await Promise.race([
                 ctx.resume().catch(() => {}),
-                new Promise<void>((r) => window.setTimeout(r, 150)),
+                new Promise<void>((r) => window.setTimeout(r, 600)),
               ]);
             }
             if (ctx.state === 'running') {
               const source = ctx.createBufferSource();
-            source.buffer = decoded;
-            if (cutePitchRate && cutePitchRate > 1) {
-              source.playbackRate.value = cutePitchRate;
-            }
-            // Normalize perceived volume across English, Malayalam & Arabic so every language sounds equally balanced
-            const channelData = decoded.getChannelData(0);
-            let sumSq = 0;
-            let peak = 0;
-            const step = Math.max(1, Math.floor(channelData.length / 8000));
-            let count = 0;
-            for (let i = 0; i < channelData.length; i += step) {
-              const s = channelData[i];
-              sumSq += s * s;
-              const abs = Math.abs(s);
-              if (abs > peak) peak = abs;
-              count++;
-            }
-            const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
-            const targetRms = 0.17;
-            let normGain = rms > 0.01 ? targetRms / rms : 1;
-            normGain = Math.min(2.6, Math.max(0.55, normGain));
-            if (peak * normGain > 0.94 && peak > 0) {
-              normGain = 0.94 / peak;
-            }
-            const gainNode = ctx.createGain();
-            gainNode.gain.setValueAtTime(normGain, ctx.currentTime);
-            source.connect(gainNode);
-            gainNode.connect(ctx.destination);
+              source.buffer = decoded;
+              if (cutePitchRate && cutePitchRate > 1) {
+                source.playbackRate.value = cutePitchRate;
+              }
+              // Normalize perceived volume across English, Malayalam & Arabic so every language sounds equally balanced
+              const channelData = decoded.getChannelData(0);
+              let sumSq = 0;
+              let peak = 0;
+              const step = Math.max(1, Math.floor(channelData.length / 8000));
+              let count = 0;
+              for (let i = 0; i < channelData.length; i += step) {
+                const s = channelData[i];
+                sumSq += s * s;
+                const abs = Math.abs(s);
+                if (abs > peak) peak = abs;
+                count++;
+              }
+              const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+              const targetRms = 0.17;
+              let normGain = rms > 0.01 ? targetRms / rms : 1;
+              normGain = Math.min(2.6, Math.max(0.55, normGain));
+              if (peak * normGain > 0.94 && peak > 0) {
+                normGain = 0.94 / peak;
+              }
+              const gainNode = ctx.createGain();
+              gainNode.gain.setValueAtTime(normGain, ctx.currentTime);
+              source.connect(gainNode);
+              gainNode.connect(ctx.destination);
               activeSource = source;
               source.onended = advance;
               source.start(0);
@@ -573,7 +617,7 @@ export function speakVibeyText({
             }
           }
         } catch {
-          // Fall back to HTMLAudioElement if decodeAudioData is unsupported
+          // Fall back to pre-unlocked HTMLAudioElement below
         }
       }
 
@@ -582,22 +626,22 @@ export function speakVibeyText({
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mimeType });
       const objectUrl = URL.createObjectURL(blob);
       activeObjectUrl = objectUrl;
-      const audio = new Audio(objectUrl);
+      const audio = getSharedHtmlAudio() || new Audio();
+      audio.src = objectUrl;
       if (cutePitchRate && cutePitchRate > 1) {
         audio.preservesPitch = false;
         (audio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = false;
         audio.playbackRate = cutePitchRate;
+      } else {
+        audio.playbackRate = 1.0;
       }
       activeAudio = audio;
 
       const handlePlaybackFailure = () => {
         revokeObjectUrl();
-        if (idx === 0 && !cancelled) {
-          cleanupTimers();
-          speakWithBrowserFallback(0);
-        } else {
-          advance();
-        }
+        // Do NOT replace genuine cute Vibey server audio with plain OS speechSynthesis on transient autoplay glitch;
+        // advance smoothly instead (speakWithBrowserFallback only runs if /api/tts network request completely fails).
+        advance();
       };
 
       audio.onended = advance;

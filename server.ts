@@ -767,7 +767,7 @@ async function synthesizeWithEdgeTts(
   text: string,
   lang: SpeechLanguage
 ): Promise<TtsAudioResult> {
-  // Original 1st Vibey cute mascot voices
+  // Original cute mascot voices tuned for extra-high bubbly cartoon pitch + fast response
   const voiceName =
     lang === 'ar'
       ? 'ar-SA-ZariyahNeural'
@@ -776,10 +776,12 @@ async function synthesizeWithEdgeTts(
         : 'en-US-AnaNeural';
   const prosody =
     lang === 'ar'
-      ? { pitch: '+10%', rate: '-6%' }
+      ? { pitch: '+22%', rate: '-4%' }
       : lang === 'ml'
-        ? { pitch: '+38%', rate: '+9%' }
-        : { pitch: '+22%', rate: '+6%' };
+        ? { pitch: '+32%', rate: '+6%' }
+        : { pitch: '+30%', rate: '+5%' };
+  const cutePitchRate =
+    lang === 'ar' ? 1.07 : lang === 'ml' ? 1.12 : 1.09;
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -809,6 +811,7 @@ async function synthesizeWithEdgeTts(
     return {
       audioBase64: audioBuf.toString('base64'),
       mimeType: 'audio/mpeg',
+      cutePitchRate,
     };
   };
 
@@ -866,7 +869,7 @@ async function synthesizeWithGoogleTranslateTts(
   return {
     audioBase64: combined.toString('base64'),
     mimeType: 'audio/mpeg',
-    cutePitchRate: lang === 'ar' ? 1.06 : lang === 'ml' ? 1.2 : 1.16,
+    cutePitchRate: lang === 'ar' ? 1.12 : 1.24,
   };
 }
 

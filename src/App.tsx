@@ -365,6 +365,7 @@ export default function App() {
       unlockAudioPlayback();
     };
     window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('click', onFirstGesture, { passive: true });
     window.addEventListener('keydown', onFirstGesture, { passive: true });
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -373,12 +374,14 @@ export default function App() {
       window.speechSynthesis.addEventListener?.('voiceschanged', onVoicesChanged);
       return () => {
         window.removeEventListener('pointerdown', onFirstGesture);
+        window.removeEventListener('click', onFirstGesture);
         window.removeEventListener('keydown', onFirstGesture);
         window.speechSynthesis.removeEventListener?.('voiceschanged', onVoicesChanged);
       };
     }
     return () => {
       window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('click', onFirstGesture);
       window.removeEventListener('keydown', onFirstGesture);
     };
   }, []);
