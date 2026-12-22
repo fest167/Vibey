@@ -33,6 +33,7 @@ import { DailyReminderCard } from './DailyReminderCard';
 
 interface MobileInterfaceProps {
   language: Language;
+  onChangeLanguage: (lang: Language) => void;
   activePage: AppPage;
   onSelectPage: (page: AppPage) => void;
   valuePoints: number;
@@ -79,6 +80,7 @@ interface MobileInterfaceProps {
 
 export function MobileInterface({
   language,
+  onChangeLanguage,
   activePage,
   onSelectPage,
   valuePoints,
@@ -148,17 +150,38 @@ export function MobileInterface({
           </span>
         </div>
 
-        {/* Auto Language + Points Pill */}
+        {/* Language Toggle + Noor Pill */}
         <div className="flex items-center gap-1.5">
-          <span className="px-2.5 py-1 rounded-full bg-amber-100/90 border border-amber-200 text-[10px] font-extrabold text-[#6e452b] whitespace-nowrap">
-            @{userName}
-          </span>
+          <div
+            role="group"
+            aria-label={isMl ? 'ഭാഷ' : 'Language'}
+            className="flex items-center p-0.5 rounded-full bg-[#f1decb] border border-[#e6ccb3]"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeLanguage('en')}
+              className={`px-2 py-0.5 text-[10px] font-extrabold rounded-full cursor-pointer transition-all ${
+                language === 'en' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeLanguage('ml')}
+              className={`px-2 py-0.5 text-[10px] font-extrabold rounded-full cursor-pointer transition-all ${
+                language === 'ml' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+              }`}
+            >
+              മലയാളം
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => onSelectPage('values')}
-            className="px-2 py-1 rounded-full bg-emerald-100 border border-emerald-200 text-[10px] font-extrabold text-emerald-900 tabular-nums cursor-pointer"
+            className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 text-[10px] font-extrabold text-emerald-900 tabular-nums cursor-pointer"
           >
-            {valuePoints} Noor
+            {valuePoints}
           </button>
         </div>
 

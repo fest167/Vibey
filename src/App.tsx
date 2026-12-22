@@ -1146,6 +1146,25 @@ export default function App() {
     });
   }, []);
 
+  const handleChangeLanguage = useCallback(
+    (nextLang: Language) => {
+      setLanguage(nextLang);
+      setReminderError(null);
+      resetSleepTimer();
+      speechCleanupRef.current?.();
+      cancelSpeech();
+      if (vibeyState !== 'listening' && vibeyState !== 'thinking') {
+        setVibeyState('idle');
+        setMood('main');
+        setActiveMessageId(null);
+        setMissingMlVoiceNote(false);
+        setBubbleText(siteConfig.texts[nextLang].welcomeGreeting);
+        setActiveSpeechLang(nextLang);
+      }
+    },
+    [vibeyState, resetSleepTimer, siteConfig]
+  );
+
   const handleClearChat = useCallback(() => {
     speechCleanupRef.current?.();
     cancelSpeech();
@@ -1621,6 +1640,7 @@ export default function App() {
     return (
       <AuthScreen
         language={language}
+        onChangeLanguage={handleChangeLanguage}
         siteConfig={siteConfig}
         onAuthenticated={handleAuthenticated}
       />
@@ -1629,6 +1649,7 @@ export default function App() {
 
   const sharedProps = {
     language,
+    onChangeLanguage: handleChangeLanguage,
     activePage,
     onSelectPage: setActivePage,
     valuePoints: todayValuePoints,
@@ -1768,6 +1789,30 @@ export default function App() {
             </nav>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <div
+                role="group"
+                aria-label="Language"
+                className="flex items-center p-0.5 rounded-full bg-[#f1decb] border border-[#e6ccb3]"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleChangeLanguage('en')}
+                  className={`px-2 py-1 text-[11px] font-extrabold rounded-full cursor-pointer transition-all ${
+                    language === 'en' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeLanguage('ml')}
+                  className={`px-2 py-1 text-[11px] font-extrabold rounded-full cursor-pointer transition-all ${
+                    language === 'ml' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+                  }`}
+                >
+                  മലയാളം
+                </button>
+              </div>
               {isAdmin && (
                 <>
                   <button

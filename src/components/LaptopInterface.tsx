@@ -32,6 +32,7 @@ import { DailyReminderCard } from './DailyReminderCard';
 
 interface LaptopInterfaceProps {
   language: Language;
+  onChangeLanguage: (lang: Language) => void;
   activePage: AppPage;
   onSelectPage: (page: AppPage) => void;
   valuePoints: number;
@@ -78,6 +79,7 @@ interface LaptopInterfaceProps {
 
 export function LaptopInterface({
   language,
+  onChangeLanguage,
   activePage,
   onSelectPage,
   valuePoints,
@@ -223,6 +225,35 @@ export function LaptopInterface({
               </span>
             </button>
           </nav>
+
+          <div
+            role="group"
+            aria-label={isMl ? 'ഭാഷ' : 'Language'}
+            className="flex items-center p-0.5 rounded-full bg-[#f1decb] border border-[#e6ccb3]"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeLanguage('en')}
+              className={`px-2 xl:px-2.5 py-1 text-[11px] font-extrabold rounded-full transition-all cursor-pointer ${
+                language === 'en'
+                  ? 'bg-white text-[#4b2e1b] shadow-xs'
+                  : 'text-[#7c553b] hover:text-[#4b2e1b]'
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeLanguage('ml')}
+              className={`px-2 xl:px-2.5 py-1 text-[11px] font-extrabold rounded-full transition-all cursor-pointer ${
+                language === 'ml'
+                  ? 'bg-white text-[#4b2e1b] shadow-xs'
+                  : 'text-[#7c553b] hover:text-[#4b2e1b]'
+              }`}
+            >
+              മലയാളം
+            </button>
+          </div>
 
           <button
             type="button"

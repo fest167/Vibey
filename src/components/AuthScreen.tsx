@@ -26,12 +26,14 @@ export interface SyncedUserPayload {
 
 interface AuthScreenProps {
   language: Language;
+  onChangeLanguage: (lang: Language) => void;
   siteConfig: SiteConfig;
   onAuthenticated: (session: AuthUserSession, syncedData?: SyncedUserPayload) => void;
 }
 
 export function AuthScreen({
   language,
+  onChangeLanguage,
   siteConfig,
   onAuthenticated,
 }: AuthScreenProps) {
@@ -145,8 +147,29 @@ export function AuthScreen({
           <span>{texts.heroBadge}</span>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/80 border border-[#e6ccb3] text-[11px] font-extrabold text-[#6e452b] shadow-xs">
-          <span>Auto Language · EN & മലയാളം</span>
+        <div
+          role="group"
+          aria-label="Language"
+          className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3]"
+        >
+          <button
+            type="button"
+            onClick={() => onChangeLanguage('en')}
+            className={`px-3 py-1 text-xs font-extrabold rounded-full cursor-pointer transition-all ${
+              language === 'en' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+            }`}
+          >
+            English
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeLanguage('ml')}
+            className={`px-3 py-1 text-xs font-extrabold rounded-full cursor-pointer transition-all ${
+              language === 'ml' ? 'bg-white text-[#4b2e1b] shadow-xs' : 'text-[#7c553b]'
+            }`}
+          >
+            മലയാളം
+          </button>
         </div>
       </div>
 
