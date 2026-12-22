@@ -765,11 +765,21 @@ function splitTextForShortTts(text: string, maxLen = 175): string[] {
 
 async function synthesizeWithEdgeTts(
   text: string,
-  _lang: SpeechLanguage
+  lang: SpeechLanguage
 ): Promise<TtsAudioResult> {
-  // Bright, warm SSML (+14% pitch, -6% rate) + Web Audio 1.13x mascot lift => ~28% cute Vibey voice at ~1.5-3s latency
-  const voiceName = 'en-US-EmmaMultilingualNeural';
-  const prosody = { pitch: '+14%', rate: '-6%' };
+  // Original 1st Vibey cute mascot voices
+  const voiceName =
+    lang === 'ar'
+      ? 'ar-SA-ZariyahNeural'
+      : lang === 'ml'
+        ? 'ml-IN-SobhanaNeural'
+        : 'en-US-AnaNeural';
+  const prosody =
+    lang === 'ar'
+      ? { pitch: '+10%', rate: '-6%' }
+      : lang === 'ml'
+        ? { pitch: '+38%', rate: '+9%' }
+        : { pitch: '+22%', rate: '+6%' };
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -779,7 +789,7 @@ async function synthesizeWithEdgeTts(
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         audioStream.destroy(new Error('Edge TTS stream timeout'));
-      }, 7000);
+      }, 8000);
       audioStream.on('data', (chunk: Buffer | Uint8Array) => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
@@ -799,7 +809,6 @@ async function synthesizeWithEdgeTts(
     return {
       audioBase64: audioBuf.toString('base64'),
       mimeType: 'audio/mpeg',
-      cutePitchRate: 1.13,
     };
   };
 
@@ -857,7 +866,7 @@ async function synthesizeWithGoogleTranslateTts(
   return {
     audioBase64: combined.toString('base64'),
     mimeType: 'audio/mpeg',
-    cutePitchRate: 1.24,
+    cutePitchRate: lang === 'ar' ? 1.06 : lang === 'ml' ? 1.2 : 1.16,
   };
 }
 
@@ -1535,7 +1544,32 @@ export async function synthesizeSpeechAudio(
   const synthPromise = (async (): Promise<TtsAudioResult> => {
     const ttsText = normalizeMalayalamForTts(text);
     const hasArabic = containsArabicScript(ttsText);
-    const hasMalayalam = containsMalayalamScript(ttsText);
+
+    // Stitch mixed EN / ML / AR scripts cleanly when called via raw/single-shot endpoints
+    const segments = splitSpeechSegments(ttsText, lang === 'ar' ? 'en' : lang);
+    const distinctLangs = new Set(segments.map((s) => s.lang));
+    if (segments.length > 1 && distinctLangs.size > 1) {
+      const partResults = await Promise.all(
+        segments.map((seg) => synthesizeSpeechAudio(seg.text, seg.lang, voice))
+      );
+      if (partResults.every((p) => p.mimeType === 'audio/mpeg')) {
+        const combined = Buffer.concat(
+          partResults.map((p) => Buffer.from(p.audioBase64, 'base64'))
+        );
+        const merged: TtsAudioResult = {
+          audioBase64: combined.toString('base64'),
+          mimeType: 'audio/mpeg',
+        };
+        setCachedTts(cacheKey, merged);
+        return merged;
+      }
+    }
+
+    const isArabicMode = lang === 'ar' || hasArabic;
+    const textHasMl = containsMalayalamScript(ttsText);
+    const textHasEn = /[A-Za-z]/.test(ttsText);
+    const hasMalayalam = !isArabicMode && (textHasMl || (lang === 'ml' && !textHasEn));
+    const targetLang: SpeechLanguage = isArabicMode ? 'ar' : hasMalayalam ? 'ml' : 'en';
 
     const vibeyLsKey = getVibeyLsKey();
     const sarvamKey = getSarvamKey();
@@ -1548,16 +1582,16 @@ export async function synthesizeSpeechAudio(
     type ProviderFn = () => Promise<TtsAudioResult>;
     const providers: Array<{ name: string; fn: ProviderFn }> = [];
 
-    // 1. Primary ultra-fast (~1.5s) single-voice multilingual Vibey engine (no rate limits, 96kbps MP3 + 1.13x cute pitch)
+    // 1. Original 1st Vibey cute Edge Neural voices (AnaNeural EN, SobhanaNeural ML, ZariyahNeural AR)
     providers.push({
-      name: 'Edge-Neural-TTS-Unified',
-      fn: () => synthesizeWithEdgeTts(ttsText, lang),
+      name: `Edge-Neural-TTS-${targetLang.toUpperCase()}`,
+      fn: () => synthesizeWithEdgeTts(ttsText, targetLang),
     });
 
-    // 2. Instant (~0.4s) Google Translate safety backup so voice NEVER stalls or stays silent
+    // 2. Instant Google Translate safety net
     providers.push({
       name: 'Google-Translate-TTS',
-      fn: () => synthesizeWithGoogleTranslateTts(ttsText, hasArabic ? 'ar' : hasMalayalam ? 'ml' : 'en'),
+      fn: () => synthesizeWithGoogleTranslateTts(ttsText, targetLang),
     });
 
     // 3. Optional extra providers only if both primary + fast backup fail
