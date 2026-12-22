@@ -145,7 +145,7 @@ export function VibeyStage({
     <div className="relative flex flex-col items-center justify-center w-full select-none">
       {heroBadge && (
         <div
-          className="mb-1.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border shadow-xs"
+          className="mb-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] xl:text-[11px] font-extrabold border shadow-xs"
           style={{
             backgroundColor: 'color-mix(in srgb, var(--vibey-surface-bg) 88%, transparent)',
             borderColor: 'var(--vibey-border)',
@@ -157,7 +157,7 @@ export function VibeyStage({
       )}
       {/* Floating Speech / Transcript / Thinking Bubble */}
       <div
-        className={`relative z-20 w-full flex justify-center transition-all duration-200 ${compact ? 'min-h-[44px] sm:min-h-[58px] mb-1 sm:mb-1.5 px-2 sm:px-3' : 'min-h-[60px] xl:min-h-[76px] mb-1.5 xl:mb-2.5 px-4 xl:px-6'
+        className={`relative z-20 w-full flex justify-center transition-all duration-200 ${compact ? 'min-h-[44px] sm:min-h-[58px] mb-1 sm:mb-1.5 px-2 sm:px-3' : 'min-h-[48px] xl:min-h-[60px] mb-1 xl:mb-2 px-3 xl:px-5'
           }`}
       >
         {isListening ? (
@@ -189,9 +189,9 @@ export function VibeyStage({
             <span className="w-2.5 h-2.5 rounded-full bg-amber-400 anim-think-dot-3" />
           </div>
         ) : bubbleText ? (
-          <div className="relative max-w-lg w-fit rounded-3xl bg-white/95 backdrop-blur-md px-5 py-3.5 shadow-[0_12px_34px_rgba(92,58,36,0.1)] border border-[#f2d6be] text-center">
+          <div className="relative max-w-lg w-fit rounded-3xl bg-white/95 backdrop-blur-md px-4 xl:px-5 py-2.5 xl:py-3 shadow-[0_12px_34px_rgba(92,58,36,0.1)] border border-[#f2d6be] text-center">
             <p
-              className={`text-[#4b2e1b] font-semibold leading-relaxed ${compact ? 'text-[15px] max-h-28 overflow-y-auto vibey-scroll' : 'text-base md:text-[17px]'
+              className={`text-[#4b2e1b] font-semibold leading-snug ${compact ? 'text-[14px] max-h-24 overflow-y-auto vibey-scroll' : 'text-[14px] xl:text-[16px] max-h-[84px] xl:max-h-[112px] overflow-y-auto vibey-scroll'
                 }`}
             >
               {bubbleText}
@@ -309,7 +309,7 @@ export function VibeyStage({
           <div
             className={`relative z-10 ${compact
                 ? 'h-[clamp(140px,28dvh,270px)] w-[clamp(140px,28dvh,270px)] md:h-[clamp(190px,33dvh,315px)] md:w-[clamp(190px,33dvh,315px)] max-w-[82vw]'
-                : 'h-[clamp(195px,36dvh,345px)] w-[clamp(195px,36dvh,345px)] max-w-full'
+                : 'h-[clamp(150px,30dvh,285px)] w-[clamp(150px,30dvh,285px)] max-w-full'
               }`}
           >
             <Vibey3D

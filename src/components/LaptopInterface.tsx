@@ -136,11 +136,11 @@ export function LaptopInterface({
   }, [messages.length, isThinking]);
 
   return (
-    <div className="hidden lg:flex flex-col h-[100dvh] w-full overflow-hidden">
-      {/* Clean Cute Vibey Desktop Header */}
-      <header className="vibey-header-bar shrink-0 h-16 px-5 xl:px-8 border-b backdrop-blur-md flex items-center justify-between gap-4 xl:gap-8 shadow-[0_4px_20px_rgba(92,58,36,0.04)]">
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-100 to-orange-100 border border-amber-200/80 p-0.5 shadow-xs overflow-hidden flex items-center justify-center">
+    <div className="hidden lg:flex flex-col h-full w-full overflow-hidden">
+      {/* Clean Cute Vibey Desktop Header — calibrated for 1024px–1920px laptops */}
+      <header className="vibey-header-bar shrink-0 h-14 px-4 xl:px-7 border-b backdrop-blur-md flex items-center justify-between gap-2 xl:gap-5 shadow-[0_4px_20px_rgba(92,58,36,0.04)]">
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-8 h-8 xl:w-9 xl:h-9 rounded-full bg-gradient-to-br from-amber-100 to-orange-100 border border-amber-200/80 p-0.5 shadow-xs overflow-hidden flex items-center justify-center">
             <img
               src="/assets/vibey/main.png"
               alt={texts.brandName}
@@ -149,14 +149,14 @@ export function LaptopInterface({
           </div>
           <div className="flex items-baseline gap-2">
             <span
-              className="text-2xl font-extrabold tracking-tight whitespace-nowrap"
+              className="text-xl xl:text-2xl font-extrabold tracking-tight whitespace-nowrap"
               style={{ color: 'var(--vibey-text-primary)' }}
             >
               {texts.brandName}
             </span>
             {texts.subtitle && (
               <span
-                className="text-xs font-bold whitespace-nowrap hidden xl:inline"
+                className="text-xs font-bold whitespace-nowrap hidden 2xl:inline"
                 style={{ color: 'var(--vibey-text-secondary)' }}
               >
                 {texts.subtitle}
@@ -166,15 +166,15 @@ export function LaptopInterface({
         </div>
 
         {/* Center Page Navigation + Mute Control */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <nav
             aria-label="Vibey Pages"
-            className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3] gap-1"
+            className="flex items-center p-1 rounded-full bg-[#f1decb] border border-[#e6ccb3] gap-0.5 xl:gap-1"
           >
             <button
               type="button"
               onClick={() => onSelectPage('home')}
-              className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 xl:px-3.5 py-1 xl:py-1.5 text-[11px] xl:text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activePage === 'home'
                   ? 'bg-white text-[#4b2e1b] shadow-sm'
                   : 'text-[#7c553b] hover:text-[#4b2e1b]'
@@ -186,7 +186,7 @@ export function LaptopInterface({
             <button
               type="button"
               onClick={() => onSelectPage('game')}
-              className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 xl:px-3.5 py-1 xl:py-1.5 text-[11px] xl:text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activePage === 'game'
                   ? 'bg-white text-[#4b2e1b] shadow-sm'
                   : 'text-[#7c553b] hover:text-[#4b2e1b]'
@@ -198,7 +198,7 @@ export function LaptopInterface({
             <button
               type="button"
               onClick={() => onSelectPage('dew')}
-              className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 xl:px-3.5 py-1 xl:py-1.5 text-[11px] xl:text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activePage === 'dew'
                   ? 'bg-white text-[#4b2e1b] shadow-sm'
                   : 'text-[#7c553b] hover:text-[#4b2e1b]'
@@ -210,7 +210,7 @@ export function LaptopInterface({
             <button
               type="button"
               onClick={() => onSelectPage('values')}
-              className={`px-3.5 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 xl:px-3.5 py-1 xl:py-1.5 text-[11px] xl:text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activePage === 'values'
                   ? 'bg-white text-[#4b2e1b] shadow-sm'
                   : 'text-[#7c553b] hover:text-[#4b2e1b]'
@@ -228,31 +228,31 @@ export function LaptopInterface({
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? copy.unmuteVoice : copy.muteVoice}
-            className="px-3 py-2 rounded-full text-xs font-extrabold flex items-center gap-1.5 bg-white/80 border border-[#e6ccb3] text-[#6e452b] hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-2.5 xl:px-3 py-1.5 rounded-full text-[11px] xl:text-xs font-extrabold flex items-center gap-1 bg-white/80 border border-[#e6ccb3] text-[#6e452b] hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isMuted ? (
               <>
-                <VolumeX className="w-4 h-4 text-rose-600" />
-                <span>{copy.muted}</span>
+                <VolumeX className="w-3.5 h-3.5 xl:w-4 xl:h-4 text-rose-600" />
+                <span className="hidden xl:inline">{copy.muted}</span>
               </>
             ) : (
               <>
-                <Volume2 className="w-4 h-4" />
-                <span>{copy.voiceOn}</span>
+                <Volume2 className="w-3.5 h-3.5 xl:w-4 xl:h-4" />
+                <span className="hidden xl:inline">{copy.voiceOn}</span>
               </>
             )}
           </button>
         </div>
 
         {/* Right Primary Actions: Admin-Only (Admin + Heart) + Clear Chat + Sign Out */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
           {isAdmin && (
             <>
               <button
                 type="button"
                 onClick={onOpenSettings}
                 title={isMl ? 'അഡ്മിൻ ഡിസൈൻ & ടെക്സ്റ്റ് എഡിറ്റർ' : 'Admin Design & Text Studio'}
-                className="px-3.5 py-2 rounded-full border text-xs font-extrabold flex items-center gap-1.5 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer bg-white/85 hover:bg-white border-[#e6ccb3] text-[#613f29] shadow-xs"
+                className="px-2.5 xl:px-3 py-1.5 rounded-full border text-[11px] xl:text-xs font-extrabold flex items-center gap-1 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer bg-white/85 hover:bg-white border-[#e6ccb3] text-[#613f29] shadow-xs"
               >
                 <Settings className="w-3.5 h-3.5 text-amber-600" />
                 <span>{isMl ? 'അഡ്മിൻ' : 'Admin'}</span>
@@ -262,7 +262,7 @@ export function LaptopInterface({
                 type="button"
                 onClick={onOpenTreasury}
                 title={isMl ? 'അഡ്മിൻ ഹാർട്ട് (PDF നോളജ് & ദുആ)' : 'Admin Heart (PDF Knowledge & Bookmarks)'}
-                className="px-3.5 py-2 rounded-full bg-rose-50/95 hover:bg-rose-100 border border-rose-200/90 text-xs font-extrabold text-rose-800 flex items-center gap-1.5 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+                className="px-2.5 xl:px-3 py-1.5 rounded-full bg-rose-50/95 hover:bg-rose-100 border border-rose-200/90 text-[11px] xl:text-xs font-extrabold text-rose-800 flex items-center gap-1 transition-all hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
               >
                 <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-400" />
                 <span>{texts.treasuryTitle}</span>
@@ -278,31 +278,32 @@ export function LaptopInterface({
             type="button"
             onClick={onClearChat}
             disabled={messages.length === 0}
-            className="px-3 py-2 rounded-full bg-white/80 hover:bg-rose-50 border border-[#e6ccb3] text-xs font-extrabold text-[#7a5035] hover:text-rose-700 flex items-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+            title={copy.clearChat}
+            className="px-2.5 xl:px-3 py-1.5 rounded-full bg-white/80 hover:bg-rose-50 border border-[#e6ccb3] text-[11px] xl:text-xs font-extrabold text-[#7a5035] hover:text-rose-700 flex items-center gap-1 transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>{copy.clearChat}</span>
+            <span className="hidden xl:inline">{copy.clearChat}</span>
           </button>
 
           <button
             type="button"
             onClick={onSignOut}
             title={userEmail || userName}
-            className="px-3 py-2 rounded-full bg-white/80 hover:bg-amber-50 border border-[#e6ccb3] text-xs font-extrabold text-[#613f29] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-2.5 xl:px-3 py-1.5 rounded-full bg-white/80 hover:bg-amber-50 border border-[#e6ccb3] text-[11px] xl:text-xs font-extrabold text-[#613f29] flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span className="max-w-[96px] truncate">{isAdmin ? 'Sign out' : userName.split(' ')[0]}</span>
+            <span className="max-w-[78px] xl:max-w-[96px] truncate">{isAdmin ? 'Sign out' : userName.split(' ')[0]}</span>
           </button>
         </div>
       </header>
 
-      {/* Proportional Two-Column Non-Scrollable Studio */}
-      <div className="flex-1 min-h-0 max-w-7xl w-full mx-auto grid grid-cols-12 gap-5 xl:gap-7 px-5 xl:px-8 py-3.5 xl:py-5 overflow-hidden">
+      {/* Proportional Two-Column Non-Scrollable Laptop Studio */}
+      <div className="flex-1 min-h-0 max-w-[1380px] w-full mx-auto grid grid-cols-12 gap-4 xl:gap-6 px-4 xl:px-7 py-2.5 xl:py-4 overflow-hidden">
         {/* Left 7 Cols: Cute Interactive Vibey Hero Stage + Mic & Text Dock */}
-        <section className="vibey-card-surface relative overflow-hidden col-span-7 flex flex-col justify-between backdrop-blur-md border p-4 xl:p-6 shadow-[0_18px_46px_rgba(217,119,6,0.09)] min-h-0">
+        <section className="vibey-card-surface relative overflow-hidden col-span-7 flex flex-col justify-between backdrop-blur-md border p-3.5 xl:p-5 shadow-[0_18px_46px_rgba(217,119,6,0.09)] min-h-0">
           <Sparkles
             aria-hidden="true"
-            className="pointer-events-none absolute top-4 right-5 w-5 h-5 text-amber-400/60 animate-pulse"
+            className="pointer-events-none absolute top-3.5 right-4 w-5 h-5 text-amber-400/60 animate-pulse"
           />
           <div className="flex-1 min-h-0 flex items-center justify-center">
             <VibeyStage
@@ -331,16 +332,16 @@ export function LaptopInterface({
           </div>
 
           {/* Bottom Controls on Laptop Stage */}
-          <div className="shrink-0 pt-3 space-y-3">
+          <div className="shrink-0 pt-2 space-y-2">
             {/* Suggestion Chips */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
               {texts.suggestionChips.map((chip) => (
                 <button
                   key={`${chip.label}-${chip.prompt}`}
                   type="button"
                   disabled={isThinking}
                   onClick={() => onSendMessage(chip.prompt)}
-                  className="px-3.5 py-1.5 rounded-full bg-white/90 hover:bg-white border border-[#ebd2bc] text-xs font-bold text-[#613f29] shadow-xs hover:shadow-sm hover:-translate-y-0.5 transition-all whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  className="px-2.5 xl:px-3 py-1 rounded-full bg-white/90 hover:bg-white border border-[#ebd2bc] text-[11px] xl:text-xs font-bold text-[#613f29] shadow-xs hover:shadow-sm hover:-translate-y-0.5 transition-all whitespace-nowrap cursor-pointer disabled:opacity-50"
                 >
                   {chip.label}
                 </button>
@@ -348,18 +349,18 @@ export function LaptopInterface({
             </div>
 
             {/* Mic + Text Input Row */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               {micSupported ? (
                 <div className="relative flex items-center justify-center shrink-0">
                   {isListening && (
                     <>
                       <span
                         aria-hidden="true"
-                        className="absolute w-14 h-14 rounded-full bg-amber-400/45 anim-mic-ripple-1 pointer-events-none"
+                        className="absolute w-12 h-12 rounded-full bg-amber-400/45 anim-mic-ripple-1 pointer-events-none"
                       />
                       <span
                         aria-hidden="true"
-                        className="absolute w-14 h-14 rounded-full bg-amber-300/40 anim-mic-ripple-2 pointer-events-none"
+                        className="absolute w-12 h-12 rounded-full bg-amber-300/40 anim-mic-ripple-2 pointer-events-none"
                       />
                     </>
                   )}
@@ -369,12 +370,12 @@ export function LaptopInterface({
                     disabled={isThinking}
                     aria-label={isListening ? copy.micListening : copy.micTapToTalk}
                     title={isListening ? copy.micListening : copy.micTapToTalk}
-                    className={`relative z-10 w-14 h-14 rounded-full flex items-center justify-center shadow-[0_8px_22px_rgba(217,119,6,0.3)] transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${isListening
+                    className={`relative z-10 w-12 h-12 xl:w-13 xl:h-13 rounded-full flex items-center justify-center shadow-[0_8px_22px_rgba(217,119,6,0.3)] transition-all active:scale-95 cursor-pointer disabled:opacity-50 ${isListening
                       ? 'bg-gradient-to-br from-rose-500 to-amber-500 text-white ring-4 ring-amber-200'
                       : 'bg-gradient-to-br from-[#fde047] via-[#facc15] to-[#f59e0b] text-[#4b2e1b] ring-4 ring-white/90 hover:brightness-105'
                       }`}
                   >
-                    {isListening ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+                    {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
                   </button>
                 </div>
               ) : (
@@ -388,7 +389,7 @@ export function LaptopInterface({
                   e.preventDefault();
                   onSendMessage();
                 }}
-                className="flex-1 flex items-center gap-2 bg-white/95 rounded-full border border-[#e8ceb7] pl-5 pr-2 py-1.5 shadow-sm focus-within:ring-2 focus-within:ring-amber-300"
+                className="flex-1 flex items-center gap-2 bg-white/95 rounded-full border border-[#e8ceb7] pl-4 pr-1.5 py-1 shadow-sm focus-within:ring-2 focus-within:ring-amber-300"
               >
                 <input
                   type="text"
@@ -396,13 +397,13 @@ export function LaptopInterface({
                   onChange={(e) => onInputChange(e.target.value)}
                   placeholder={texts.typePlaceholder}
                   disabled={isThinking}
-                  className="flex-1 min-w-0 bg-transparent text-sm font-semibold text-[#4b2e1b] placeholder:text-[#a27a5d] focus:outline-none py-2"
+                  className="flex-1 min-w-0 bg-transparent text-sm font-semibold text-[#4b2e1b] placeholder:text-[#a27a5d] focus:outline-none py-1.5"
                 />
                 <button
                   type="submit"
                   disabled={!inputValue.trim() || isThinking}
                   aria-label={copy.sendMessage}
-                  className="min-w-[42px] min-h-[42px] rounded-full bg-[#6e452b] hover:bg-[#57351f] text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-all cursor-pointer shrink-0"
+                  className="min-w-[38px] min-h-[38px] rounded-full bg-[#6e452b] hover:bg-[#57351f] text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-all cursor-pointer shrink-0"
                 >
                   <Send className="w-4 h-4" />
                 </button>
@@ -412,7 +413,7 @@ export function LaptopInterface({
         </section>
 
         {/* Right 5 Cols: Daily Reminder + Live Conversation Log */}
-        <aside className="col-span-5 flex flex-col gap-3.5 xl:gap-4 min-h-0 overflow-hidden">
+        <aside className="col-span-5 flex flex-col gap-3 min-h-0 overflow-hidden">
           {design.showDailyReminder && (
             <div className="shrink-0">
               <DailyReminderCard

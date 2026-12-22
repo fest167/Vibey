@@ -767,9 +767,9 @@ async function synthesizeWithEdgeTts(
   text: string,
   _lang: SpeechLanguage
 ): Promise<TtsAudioResult> {
-  // Fast unified multilingual voice with natural prosody + Web Audio cute mascot pitch lift
+  // Bright, warm SSML (+14% pitch, -6% rate) + Web Audio 1.13x mascot lift => ~28% cute Vibey voice at ~1.5-3s latency
   const voiceName = 'en-US-EmmaMultilingualNeural';
-  const prosody = { pitch: '+0%', rate: '-3%' };
+  const prosody = { pitch: '+14%', rate: '-6%' };
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -857,7 +857,7 @@ async function synthesizeWithGoogleTranslateTts(
   return {
     audioBase64: combined.toString('base64'),
     mimeType: 'audio/mpeg',
-    cutePitchRate: 1.12,
+    cutePitchRate: 1.24,
   };
 }
 

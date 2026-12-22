@@ -459,16 +459,7 @@ export function speakVibeyText({
           if (!p) return null;
           const chunk = await p;
           if (cancelled) return null;
-          if (ctx.state === 'suspended') {
-            await Promise.race([
-              ctx.resume().catch(() => {}),
-              new Promise<void>((r) => window.setTimeout(r, 150)),
-            ]);
-          }
-          if (ctx.state !== 'running') {
-            await ctx.resume().catch(() => {});
-          }
-          if (ctx.state !== 'running') return null;
+          // decodeAudioData succeeds even before AudioContext is resumed
           return await ctx.decodeAudioData(chunk.bytes.slice().buffer);
         } catch {
           return null;
@@ -539,11 +530,17 @@ export function speakVibeyText({
         try {
           const decoded = await ensureDecoded(idx, ctx);
           if (decoded && !cancelled) {
-            const source = ctx.createBufferSource();
-            source.buffer = decoded;
-            if (cutePitchRate && cutePitchRate > 1) {
-              source.playbackRate.value = cutePitchRate;
+            if (ctx.state === 'suspended') {
+              await Promise.race([
+                ctx.resume().catch(() => {}),
+                new Promise<void>((r) => window.setTimeout(r, 150)),
+              ]);
             }
+            if (ctx.state === 'running') {
+              const source = ctx.createBufferSource();
+            source.buffer = decoded;
+            const effectivePitchRate = cutePitchRate && cutePitchRate > 1 ? cutePitchRate : 1.13;
+            source.playbackRate.value = effectivePitchRate;
             // Normalize perceived volume across English, Malayalam & Arabic so every language sounds equally balanced
             const channelData = decoded.getChannelData(0);
             let sumSq = 0;
@@ -568,10 +565,11 @@ export function speakVibeyText({
             gainNode.gain.setValueAtTime(normGain, ctx.currentTime);
             source.connect(gainNode);
             gainNode.connect(ctx.destination);
-            activeSource = source;
-            source.onended = advance;
-            source.start(0);
-            return;
+              activeSource = source;
+              source.onended = advance;
+              source.start(0);
+              return;
+            }
           }
         } catch {
           // Fall back to HTMLAudioElement if decodeAudioData is unsupported
@@ -584,11 +582,10 @@ export function speakVibeyText({
       const objectUrl = URL.createObjectURL(blob);
       activeObjectUrl = objectUrl;
       const audio = new Audio(objectUrl);
-      if (cutePitchRate && cutePitchRate > 1) {
-        audio.preservesPitch = false;
-        (audio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = false;
-        audio.playbackRate = cutePitchRate;
-      }
+      const effectivePitchRate = cutePitchRate && cutePitchRate > 1 ? cutePitchRate : 1.13;
+      audio.preservesPitch = false;
+      (audio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = false;
+      audio.playbackRate = effectivePitchRate;
       activeAudio = audio;
 
       const handlePlaybackFailure = () => {

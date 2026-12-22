@@ -131,7 +131,7 @@ export function MobileInterface({
   const isMl = language === 'ml';
 
   return (
-    <div className="lg:hidden flex flex-col h-[100dvh] w-full overflow-hidden">
+    <div className="lg:hidden flex flex-col h-full w-full overflow-hidden">
       {/* Compact Cute Vibey Top Bar */}
       <header className="vibey-header-bar shrink-0 h-14 px-2.5 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2 backdrop-blur-md border-b z-30 shadow-[0_2px_14px_rgba(92,58,36,0.04)]">
         <div className="flex items-center gap-1.5 shrink-0 pl-0.5">
