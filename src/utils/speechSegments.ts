@@ -12,8 +12,6 @@ const ARABIC_RUN_REGEX =
 
 const ARABIC_DETECT_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
 const MALAYALAM_DETECT_REGEX = /[\u0D00-\u0D7F]/;
-const LATIN_RUN_REGEX =
-  /([A-Za-z][A-Za-z0-9'’\-]*(?:[\s,.:;!&/\-]+[A-Za-z0-9][A-Za-z0-9'’\-]*)*)/g;
 
 export function cleanTextForSpeech(raw: string): string {
   return raw
@@ -43,14 +41,16 @@ export function normalizeArabicForTts(arabicText: string): string {
  * and formats chapter:verse colons for natural spoken delivery.
  */
 export function normalizeMalayalamForTts(text: string): string {
+  const hasMl = /[\u0D00-\u0D7F]/.test(text);
+  if (hasMl) {
+    return text
+      .replace(/\b(?:vibey|vibeey|vye-?bee)\b|വിബി/gi, 'വൈബി')
+      .replace(/(\d+)\s*:\s*(\d+)/g, '$1 അധ്യായം $2');
+  }
   return text
-    .replace(/([\u0D00-\u0D7F][^\S\r\n]*)(?:vibey|vibeey|vye-?bee)/gi, '$1വൈബി')
-    .replace(/(?:vibey|vibeey|vye-?bee)([^\S\r\n]*[\u0D00-\u0D7F])/gi, 'വൈബി$1')
-    .replace(/വിബി/g, 'വൈബി')
+    .replace(/വിബി/g, 'Vye-bee')
     .replace(/\b(?:vibey|vibeey)\b/gi, 'Vye-bee')
-    .replace(/(\d+)\s*:\s*(\d+)/g, (_, a: string, b: string) =>
-      /[\u0D00-\u0D7F]/.test(text) ? `${a} അധ്യായം ${b}` : `${a} verse ${b}`
-    );
+    .replace(/(\d+)\s*:\s*(\d+)/g, '$1 verse $2');
 }
 
 function splitLongText(text: string, firstChunkMax: number, nextChunkMax: number, isFirstOverall: boolean): string[] {
@@ -121,14 +121,13 @@ function splitLongText(text: string, firstChunkMax: number, nextChunkMax: number
 }
 
 /**
- * Splits mixed replies cleanly by script (Arabic -> ZariyahNeural, Malayalam -> SobhanaNeural, English -> AnaNeural)
- * while pre-normalizing Vibey's name ("വൈബി" in Malayalam, "Vye-bee" in English) and keeping sentences cohesive.
+ * Splits mixed Arabic duas (`ar` -> ZariyahNeural) cleanly from spoken English (`AnaNeural`) or Malayalam (`SobhanaNeural`)
+ * without choppy mid-sentence speaker hopping, while normalizing Vibey's name ("വൈബി" / "Vye-bee").
  */
 export function splitSpeechSegments(rawText: string, baseLang: Language): SpeechSegment[] {
   const clean = cleanTextForSpeech(rawText);
   if (!clean) return [];
 
-  const textHasMalayalam = MALAYALAM_DETECT_REGEX.test(clean);
   const parts = clean.split(ARABIC_RUN_REGEX);
   const segments: SpeechSegment[] = [];
 
@@ -139,47 +138,34 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
     if (ARABIC_DETECT_REGEX.test(part)) {
       const normalizedAr = normalizeArabicForTts(part);
       if (!normalizedAr) continue;
-      const pieces = splitLongText(normalizedAr, 300, 340, segments.length === 0);
+      const pieces = splitLongText(normalizedAr, 240, 280, segments.length === 0);
       for (const piece of pieces) {
         segments.push({ text: piece, lang: 'ar' });
       }
       continue;
     }
 
-    const prepared = textHasMalayalam
-      ? part
-          .replace(/([\u0D00-\u0D7F][^\S\r\n]*)(?:vibey|vibeey|vye-?bee)/gi, '$1വൈബി')
-          .replace(/(?:vibey|vibeey|vye-?bee)([^\S\r\n]*[\u0D00-\u0D7F])/gi, 'വൈബി$1')
-          .replace(/വിബി/g, 'വൈബി')
-      : part;
+    const cleanedNonAr = part
+      .replace(/^[-–—:;,.\s()\[\]"']+|[-–—:;\s()\[\]"']+$/g, '')
+      .trim();
+    if (!cleanedNonAr || !/[A-Za-z0-9\u0D00-\u0D7F]/.test(cleanedNonAr)) continue;
 
-    const scriptChunks = prepared.split(LATIN_RUN_REGEX);
-    for (const rawSub of scriptChunks) {
-      const sub = rawSub
-        .replace(/^[-–—:;,.\s()\[\]"']+|[-–—:;\s()\[\]"']+$/g, '')
-        .trim();
-      if (!sub || !/[A-Za-z0-9\u0D00-\u0D7F]/.test(sub)) continue;
+    const partHasMl = MALAYALAM_DETECT_REGEX.test(cleanedNonAr);
+    const partHasEn = /[A-Za-z]/.test(cleanedNonAr);
+    const partLang: Language = partHasMl
+      ? 'ml'
+      : partHasEn
+        ? 'en'
+        : baseLang;
 
-      const subHasMl = MALAYALAM_DETECT_REGEX.test(sub);
-      const subHasEn = /[A-Za-z]/.test(sub);
+    const prepared =
+      partLang === 'ml'
+        ? normalizeMalayalamForTts(cleanedNonAr)
+        : cleanedNonAr.replace(/\b(?:vibey|vibeey|വിബി)\b/gi, 'Vye-bee');
 
-      let chunkLang: Language;
-      if (subHasMl) {
-        chunkLang = 'ml';
-      } else if (subHasEn) {
-        chunkLang = 'en';
-      } else {
-        chunkLang = textHasMalayalam ? 'ml' : baseLang;
-      }
-
-      const finalChunkText =
-        chunkLang === 'ml'
-          ? normalizeMalayalamForTts(sub)
-          : sub.replace(/\b(?:vibey|vibeey)\b/gi, 'Vye-bee');
-      const pieces = splitLongText(finalChunkText, 160, 220, segments.length === 0);
-      for (const piece of pieces) {
-        segments.push({ text: piece, lang: chunkLang });
-      }
+    const pieces = splitLongText(prepared, 170, 220, segments.length === 0);
+    for (const piece of pieces) {
+      segments.push({ text: piece, lang: partLang });
     }
   }
 

@@ -582,6 +582,7 @@ export default function App() {
       const raw = (overrideText ?? inputValue).trim();
       if (!raw) return;
 
+      unlockAudioPlayback();
       resetSleepTimer();
       speechCleanupRef.current?.();
       cancelSpeech();
@@ -1293,6 +1294,7 @@ export default function App() {
   );
 
   const handlePlayCuteVoice = useCallback(() => {
+    unlockAudioPlayback();
     resetSleepTimer();
     const lines = CUTE_VOICE_LINES[language];
     const picked = lines[cuteVoiceIndexRef.current % lines.length];
