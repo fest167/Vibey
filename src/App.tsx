@@ -283,21 +283,6 @@ export default function App() {
 
   const selectPage = useCallback((nextPage: AppPage) => {
     setActivePage(nextPage);
-    if (typeof window !== 'undefined') {
-      const targetPath = nextPage === 'game' ? '/universe' : '/';
-      if (window.location.pathname !== targetPath) {
-        window.history.pushState({}, '', targetPath);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onPopState = () => {
-      setActivePage(window.location.pathname === '/universe' ? 'game' : 'home');
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   const [vibeyState, setVibeyState] = useState<VibeyState>('idle');
@@ -1834,21 +1819,6 @@ export default function App() {
           <MobileInterface {...sharedProps} />
           <LaptopInterface {...sharedProps} />
         </div>
-      ) : activePage === 'game' ? (
-        <div className="flex-1 min-h-0 overflow-hidden">
-          <VibeyUniversePage
-            language={language}
-            userName={authSession.username || authSession.name}
-            isMuted={isMuted}
-            gameProgress={gameProgress}
-            onUpdateProgress={handleUpdateGameProgress}
-            onToggleMute={handleToggleMute}
-            onSpeakText={(text, lang, targetMood = 'main', happy = false) =>
-              speakAndAnimate(text, lang, targetMood, happy)
-            }
-            onExitUniverse={() => selectPage('home')}
-          />
-        </div>
       ) : (
         <div className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-2.5 sm:py-4 flex flex-col gap-2.5 overflow-hidden">
           {/* Persistent Sub-Page Header */}
@@ -1881,7 +1851,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => selectPage('game')}
-                className="px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer text-[#7c553b] hover:text-[#4b2e1b]"
+                className={`px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activePage === 'game'
+                    ? 'bg-white text-[#4b2e1b] shadow-sm'
+                    : 'text-[#7c553b] hover:text-[#4b2e1b]'
+                }`}
               >
                 <Gamepad2 className="w-3.5 h-3.5 text-amber-600" />
                 <span>Universe</span>
@@ -1988,6 +1962,20 @@ export default function App() {
           </header>
 
           <main className="flex-1 min-h-0 overflow-hidden">
+            {activePage === 'game' && (
+              <VibeyUniversePage
+                language={language}
+                userName={authSession.username || authSession.name}
+                isMuted={isMuted}
+                gameProgress={gameProgress}
+                onUpdateProgress={handleUpdateGameProgress}
+                onToggleMute={handleToggleMute}
+                onSpeakText={(text, lang, targetMood = 'main', happy = false) =>
+                  speakAndAnimate(text, lang, targetMood, happy)
+                }
+                onExitUniverse={() => selectPage('home')}
+              />
+            )}
             {activePage === 'dew' && (
               <DewLibraryPage
                 language={language}

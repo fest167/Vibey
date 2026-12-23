@@ -6,15 +6,14 @@ import {
   Compass,
   Gamepad2,
   Globe2,
-  Home,
   Lock,
+  Maximize2,
   MessageCircleHeart,
+  Minimize2,
   Play,
   SlidersHorizontal,
   Sparkles,
   Trophy,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import type { Language, UserGameProgress, VibeyMood, WorldId } from '../types';
 import { computeTodayKey } from '../components/ValueCheckPage';
@@ -60,10 +59,8 @@ function detectWebGL(): boolean {
 export function VibeyUniversePage({
   language,
   userName,
-  isMuted,
   gameProgress,
   onUpdateProgress,
-  onToggleMute,
   onSpeakText,
   onExitUniverse,
 }: VibeyUniversePageProps) {
@@ -71,7 +68,8 @@ export function VibeyUniversePage({
   const todayKey = computeTodayKey();
   const webglSupported = useMemo(() => detectWebGL(), []);
 
-  const [screen, setScreen] = useState<'loading' | 'hub' | 'playing'>('loading');
+  const [screen, setScreen] = useState<'hub' | 'playing'>('hub');
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeWorldId, setActiveWorldId] = useState<WorldId>('digital');
   const [quality, setQuality] = useState<GraphicsQuality>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'medium' : 'high'
@@ -136,13 +134,6 @@ export function VibeyUniversePage({
 
     return Array.from(list);
   }, [completedMissions, gameProgress.badges, unlockedWorlds.length]);
-
-  // Brief cinematic loading transition
-  useEffect(() => {
-    if (screen !== 'loading') return;
-    const t = window.setTimeout(() => setScreen('hub'), 1200);
-    return () => window.clearTimeout(t);
-  }, [screen]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -331,137 +322,113 @@ export function VibeyUniversePage({
 
   if (!webglSupported) {
     return (
-      <div className="h-full w-full flex items-center justify-center p-6 bg-slate-950 text-white">
-        <div className="max-w-md rounded-3xl bg-slate-900 border border-slate-700 p-6 text-center space-y-3">
-          <Globe2 className="w-10 h-10 text-amber-400 mx-auto" />
-          <h2 className="text-lg font-extrabold">WebGL Required for VIBEY UNIVERSE</h2>
-          <p className="text-xs text-slate-300 leading-relaxed">
+      <div className="h-full w-full flex items-center justify-center p-6">
+        <div className="vibey-card-surface max-w-md rounded-3xl border p-6 text-center space-y-3">
+          <Globe2 className="w-10 h-10 text-amber-500 mx-auto" />
+          <h2 className="text-lg font-extrabold text-[#4b2e1b]">WebGL Required for VIBEY UNIVERSE</h2>
+          <p className="text-xs text-[#7c553b] leading-relaxed">
             Your browser or device currently has WebGL disabled. Enable hardware acceleration or try a modern desktop/mobile browser to explore the 3D universe.
           </p>
           <button
             type="button"
             onClick={onExitUniverse}
-            className="px-4 py-2 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer"
+            className="px-4 py-2 rounded-full bg-amber-400 text-[#4b2e1b] text-xs font-extrabold cursor-pointer"
           >
-            Return to VIBEY Home
+            Return to Home
           </button>
         </div>
       </div>
     );
   }
 
-  // 1. CINEMATIC LOADING SCREEN
-  if (screen === 'loading') {
-    return (
-      <div className="h-full w-full flex flex-col items-center justify-center p-6 bg-gradient-to-br from-[#081229] via-[#1b1240] to-[#3b1742] text-white text-center relative overflow-hidden">
-        <div className="w-24 h-24 rounded-full bg-amber-100/15 border-2 border-amber-300/60 p-2 flex items-center justify-center shadow-[0_0_60px_rgba(251,191,36,0.35)] animate-bounce">
-          <img src="/assets/vibey/happy.png" alt="VIBEY" className="w-full h-full object-contain" />
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-black tracking-wider mt-5 bg-gradient-to-r from-amber-200 via-yellow-300 to-sky-300 bg-clip-text text-transparent">
-          VIBEY UNIVERSE
-        </h1>
-        <p className="text-xs sm:text-sm font-bold text-amber-100/80 mt-2 max-w-md">
-          {isMl
-            ? '5 അത്ഭുത ലോകങ്ങളിലേക്ക് സ്വാഗതം... നിങ്ങളുടെ പ്രിയ കൂട്ടുകാരൻ വൈബിക്കൊപ്പം 3D സാഹസിക യാത്ര!'
-            : 'Preparing 5 interconnected 3D worlds of kindness, curiosity, and discovery...'}
-        </p>
-        <div className="w-48 h-1.5 rounded-full bg-white/15 overflow-hidden mt-5">
-          <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-amber-300 to-sky-400 animate-pulse" />
-        </div>
-      </div>
-    );
-  }
-
-  // 2. UNIVERSE MENU, CHARACTER INTRO & WORLD SELECTION HUB
+  // 1. INTEGRATED UNIVERSE HUB (Matches main site theme cleanly!)
   if (screen === 'hub') {
     const activeWorldDef = UNIVERSE_WORLDS[activeWorldId];
     return (
-      <div className="h-full w-full overflow-y-auto bg-gradient-to-br from-[#09152b] via-[#172145] to-[#271848] text-white p-4 sm:p-6 custom-scrollbar">
-        <div className="max-w-6xl mx-auto space-y-5">
-          {/* Top Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="h-full w-full overflow-y-auto custom-scrollbar pr-1">
+        <div className="space-y-3.5 pb-2">
+          {/* Header Banner inside existing site */}
+          <div className="vibey-card-surface border rounded-3xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center">
-                <Gamepad2 className="w-5 h-5 text-amber-300" />
+              <div className="w-10 h-10 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-700">
+                <Gamepad2 className="w-5 h-5" />
               </div>
               <div>
-                <h1 className="text-xl sm:text-2xl font-black tracking-tight">VIBEY UNIVERSE</h1>
-                <p className="text-xs font-semibold text-sky-200/80">
-                  {isMl ? '5 ലോകങ്ങളുള്ള 3D സാഹസിക വിജ്ഞാന യാത്ര' : '5-World Real-Time 3D Fantasy Adventure'}
+                <h2 className="text-base sm:text-lg font-black text-[#4b2e1b]">
+                  VIBEY UNIVERSE · 3D Adventure
+                </h2>
+                <p className="text-[11px] font-semibold text-[#7c553b]">
+                  {isMl
+                    ? '5 ലോകങ്ങൾ പര്യവേക്ഷണം ചെയ്ത് വൈബിക്കൊപ്പം മൂല്യങ്ങൾ കണ്ടെത്തൂ'
+                    : 'Explore 5 interconnected 3D worlds with VIBEY right here'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onToggleMute}
-                className="p-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 cursor-pointer"
-                aria-label="Toggle audio"
-              >
-                {isMuted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4 text-amber-300" />}
-              </button>
-              <button
-                type="button"
-                onClick={onExitUniverse}
-                className="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Home className="w-3.5 h-3.5" />
-                <span>{isMl ? 'ഹോം പേജ്' : 'Back to Site'}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => handleEnterWorld(activeWorldDef.id)}
+              className="px-4 py-2 rounded-full bg-gradient-to-r from-[#fde047] via-[#facc15] to-[#f59e0b] hover:brightness-105 text-[#4b2e1b] text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>
+                {isMl
+                  ? `${activeWorldDef.titleMl} തുറക്കൂ`
+                  : `Play ${activeWorldDef.titleEn}`}
+              </span>
+            </button>
           </div>
 
           {/* Hero Row: Live 3D Character Showcase + Player Progression */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-5 rounded-3xl bg-white/5 border border-white/15 p-4 flex flex-col items-center justify-between">
-              <div className="w-full h-56 sm:h-64 rounded-2xl overflow-hidden bg-gradient-to-b from-sky-950/60 to-indigo-950/60 border border-white/10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+            <div className="lg:col-span-5 vibey-card-surface rounded-3xl border p-4 flex flex-col items-center justify-between shadow-xs">
+              <div className="w-full h-52 sm:h-60 rounded-2xl overflow-hidden bg-gradient-to-b from-[#0d1c3d] via-[#1c2b59] to-[#2e1e59] border border-[#e6ccb3]">
                 <Canvas camera={{ position: [0, 1.35, 3.3], fov: 42 }}>
-                  <ambientLight intensity={1.1} />
-                  <directionalLight position={[3, 5, 4]} intensity={1.5} color="#fff7ed" />
+                  <ambientLight intensity={1.15} />
+                  <directionalLight position={[3, 5, 4]} intensity={1.55} color="#fff7ed" />
                   <group rotation={[0, 0.25, 0]}>
                     <VibeyMaster3D animState="wave" antennaBoost={0.7} castShadow={false} />
                   </group>
                 </Canvas>
               </div>
-              <div className="text-center mt-3 space-y-1">
-                <h2 className="text-base font-extrabold text-amber-200">
-                  {isMl ? 'നിങ്ങളുടെ 3D കൂട്ടുകാരൻ: വൈബി' : 'Meet Your 3D Companion: VIBEY'}
-                </h2>
-                <p className="text-[11px] text-slate-300 leading-relaxed">
+              <div className="text-center mt-2.5 space-y-1">
+                <h3 className="text-sm font-extrabold text-[#4b2e1b]">
+                  {isMl ? 'നിങ്ങളുടെ 3D കൂട്ടുകാരൻ: വൈബി' : 'Your 3D Companion: VIBEY'}
+                </h3>
+                <p className="text-[11px] font-semibold text-[#7c553b] leading-relaxed">
                   {isMl
-                    ? 'WASD / Arrow keys ഉപയോഗിച്ച് നടക്കൂ, Space-ൽ ചാടൂ, Mouse കൊണ്ട് ചുറ്റും നോക്കൂ, E അമർത്തി ഇടപെടൂ!'
-                    : 'Walk with WASD / Arrows, jump with Space, orbit camera with Mouse, press E near objects/NPCs (or use the mobile joystick)!'}
+                    ? 'WASD / Arrow keys: നടക്കാൻ · Space: ചാടാൻ · Mouse: ചുറ്റും നോക്കാൻ · E: ഇടപെടാൻ'
+                    : 'WASD / Arrows: Move · Space: Jump · Mouse: Orbit · E: Interact · Mobile Joystick supported'}
                 </p>
               </div>
             </div>
 
             <div className="lg:col-span-7 flex flex-col gap-3">
               {/* Player Profile & Level Card */}
-              <div className="rounded-3xl bg-white/8 border border-white/15 p-4 space-y-3">
+              <div className="vibey-card-surface rounded-3xl border p-4 space-y-2.5 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#9a5b25]">
                       {isMl ? 'പ്ലെയർ പ്രൊഫൈൽ' : 'Explorer Profile'}
                     </p>
-                    <h3 className="text-lg font-black">@{userName}</h3>
+                    <h3 className="text-base font-black text-[#4b2e1b]">@{userName}</h3>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-black">
+                    <span className="px-3 py-1 rounded-full bg-amber-300 text-[#4b2e1b] text-xs font-black">
                       LVL {levelInfo.level}
                     </span>
-                    <span className="px-3 py-1 rounded-full bg-white/15 text-xs font-extrabold tabular-nums">
+                    <span className="px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-[#6e452b] text-xs font-extrabold tabular-nums">
                       {xp} XP
                     </span>
                   </div>
                 </div>
-                <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+                <div className="w-full h-2.5 rounded-full bg-amber-100 border border-amber-200 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-300 to-emerald-400 transition-all"
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-500 transition-all"
                     style={{ width: `${levelInfo.progressPct}%` }}
                   />
                 </div>
-                <p className="text-[11px] text-slate-300 font-semibold">
+                <p className="text-[11px] text-[#7c553b] font-bold">
                   {completedMissions.length}/{WORLD_MISSIONS.length}{' '}
                   {isMl ? 'ദൗത്യങ്ങൾ പൂർത്തിയാക്കി' : 'Missions Completed'} ·{' '}
                   {unlockedWorlds.length}/5 {isMl ? 'ലോകങ്ങൾ തുറന്നു' : 'Worlds Unlocked'}
@@ -469,22 +436,22 @@ export function VibeyUniversePage({
               </div>
 
               {/* Daily Challenge Banner */}
-              <div className="rounded-3xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-300/35 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="rounded-3xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
                 <div className="space-y-1">
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-amber-300">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#9a5b25]">
                     <Calendar className="w-3.5 h-3.5" />
                     <span>
                       {isMl ? 'ഇന്നത്തെ പ്രത്യേക ദൗത്യം' : 'Today’s Daily Challenge'} (+{todaysDaily.xpBonus} Bonus XP)
                     </span>
                   </div>
-                  <p className="text-xs sm:text-sm font-bold text-white">
+                  <p className="text-xs sm:text-sm font-extrabold text-[#4b2e1b]">
                     {isMl ? todaysDaily.titleMl : todaysDaily.titleEn}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleEnterWorld(todaysDaily.worldId)}
-                  className="px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer shrink-0"
+                  className="px-4 py-2 rounded-full bg-[#6e452b] hover:bg-[#57351f] text-white text-xs font-extrabold cursor-pointer shrink-0"
                 >
                   {gameProgress.dailyMissionDate === todayKey && gameProgress.dailyMissionDone
                     ? isMl
@@ -497,12 +464,12 @@ export function VibeyUniversePage({
               </div>
 
               {/* Achievement Badges */}
-              <div className="rounded-3xl bg-white/5 border border-white/15 p-4 space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-200">
-                  <Trophy className="w-4 h-4 text-amber-400" />
+              <div className="vibey-card-surface rounded-3xl border p-4 space-y-2 shadow-xs">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#4b2e1b]">
+                  <Trophy className="w-4 h-4 text-amber-500" />
                   <span>{isMl ? 'നേടിയ ബാഡ്ജുകൾ' : 'Achievement Badges'}</span>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {UNIVERSE_BADGES.map((b) => {
                     const earned = unlockedBadges.includes(b.id);
                     return (
@@ -511,8 +478,8 @@ export function VibeyUniversePage({
                         title={isMl ? b.descMl : b.descEn}
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${
                           earned
-                            ? 'bg-amber-400/20 border-amber-300 text-amber-100'
-                            : 'bg-white/5 border-white/10 text-slate-400 opacity-60'
+                            ? 'bg-amber-100 border-amber-300 text-[#4b2e1b]'
+                            : 'bg-white/60 border-[#e6ccb3] text-[#9a785f] opacity-70'
                         }`}
                       >
                         <Award className="w-3 h-3" style={{ color: earned ? b.color : undefined }} />
@@ -526,21 +493,11 @@ export function VibeyUniversePage({
           </div>
 
           {/* World Selection Grid */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-black flex items-center gap-2">
-                <Compass className="w-4 h-4 text-sky-300" />
-                <span>{isMl ? '5 ലോകങ്ങൾ തിരഞ്ഞെടുക്കൂ' : 'Select a 3D World to Explore'}</span>
-              </h2>
-              <button
-                type="button"
-                onClick={() => handleEnterWorld(activeWorldDef.id)}
-                className="px-4 py-2 rounded-full bg-gradient-to-r from-[#fde047] to-[#f59e0b] text-slate-950 text-xs font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>{isMl ? 'യാത്ര തുടങ്ങൂ' : `Enter ${activeWorldDef.titleEn}`}</span>
-              </button>
-            </div>
+          <div className="space-y-2">
+            <h3 className="text-sm font-black flex items-center gap-1.5 text-[#4b2e1b] px-1">
+              <Compass className="w-4 h-4 text-amber-600" />
+              <span>{isMl ? '5 ലോകങ്ങൾ തിരഞ്ഞെടുക്കൂ' : 'Choose a 3D World to Enter'}</span>
+            </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {WORLD_ORDER.map((wId) => {
@@ -556,10 +513,10 @@ export function VibeyUniversePage({
                     key={wId}
                     type="button"
                     onClick={() => handleEnterWorld(wId)}
-                    className={`text-left rounded-3xl p-4 border transition-all flex flex-col justify-between gap-3 cursor-pointer ${
+                    className={`vibey-card-surface text-left rounded-3xl p-4 border transition-all flex flex-col justify-between gap-2.5 cursor-pointer shadow-xs ${
                       isUnlocked
-                        ? 'bg-white/10 hover:bg-white/15 border-white/20 hover:-translate-y-0.5'
-                        : 'bg-white/5 border-white/10 opacity-65'
+                        ? 'hover:border-amber-400 hover:-translate-y-0.5'
+                        : 'opacity-70'
                     }`}
                   >
                     <div className="space-y-1.5">
@@ -571,20 +528,25 @@ export function VibeyUniversePage({
                           {w.numberLabel}
                         </span>
                         {!isUnlocked && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-200">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#9a5b25]">
                             <Lock className="w-3 h-3" /> {w.unlockXp} XP
                           </span>
                         )}
                       </div>
-                      <h3 className="text-sm font-black text-white">
+                      <h4 className="text-sm font-black text-[#4b2e1b]">
                         {isMl ? w.titleMl : w.titleEn}
-                      </h3>
-                      <p className="text-[11px] font-semibold text-slate-300 leading-snug">
+                      </h4>
+                      <p className="text-[11px] font-semibold text-[#7c553b] leading-snug">
                         {isMl ? w.loreMl : w.loreEn}
                       </p>
                     </div>
-                    <div className="text-[11px] font-extrabold text-amber-200 pt-2 border-t border-white/10">
-                      {doneM}/{totalM} {isMl ? 'ദൗത്യങ്ങൾ' : 'Missions'}
+                    <div className="flex items-center justify-between text-[11px] font-extrabold text-[#6e452b] pt-2 border-t border-[#edd4bc]">
+                      <span>
+                        {doneM}/{totalM} {isMl ? 'ദൗത്യങ്ങൾ' : 'Missions'}
+                      </span>
+                      {isUnlocked && (
+                        <span className="text-amber-700">{isMl ? 'തുറക്കൂ →' : 'Play →'}</span>
+                      )}
                     </div>
                   </button>
                 );
@@ -596,14 +558,20 @@ export function VibeyUniversePage({
     );
   }
 
-  // 3. LIVE REAL-TIME 3D GAMEPLAY
+  // 2. LIVE REAL-TIME 3D GAMEPLAY (Contained cleanly inside site, with Fullscreen toggle!)
   const currentWorld = UNIVERSE_WORLDS[activeWorldId];
   const currentWorldMissions = WORLD_MISSIONS.filter((m) => m.worldId === activeWorldId);
   const nearMission = currentWorldMissions.find((m) => m.id === nearMissionId) ?? null;
   const nearPortal = currentWorld.portals.find((p) => p.id === nearPortalId) ?? null;
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-slate-950">
+    <div
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-slate-950 overflow-hidden'
+          : 'relative h-full w-full rounded-3xl overflow-hidden bg-slate-950 border border-[#e6ccb3] shadow-lg'
+      }
+    >
       <UniverseWorldScene
         worldId={activeWorldId}
         unlockedWorlds={unlockedWorlds}
@@ -619,9 +587,9 @@ export function VibeyUniversePage({
         interactTick={interactTick}
       />
 
-      {/* Top Gameplay HUD */}
-      <div className="pointer-events-none fixed top-3 left-3 right-3 z-30 flex flex-wrap items-start justify-between gap-2">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-slate-950/75 backdrop-blur-md border border-white/15 px-3.5 py-2 text-white shadow-lg">
+      {/* Scoped Gameplay HUD */}
+      <div className="pointer-events-none absolute top-3 left-3 right-3 z-30 flex flex-wrap items-start justify-between gap-2">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-slate-950/75 backdrop-blur-md border border-white/15 px-3 py-1.5 text-white shadow-lg">
           <span
             className="w-2.5 h-2.5 rounded-full"
             style={{ backgroundColor: currentWorld.atmosphere.accentColor }}
@@ -637,13 +605,12 @@ export function VibeyUniversePage({
         </div>
 
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
-          {/* Graphics Quality Toggle */}
           <button
             type="button"
             onClick={() =>
               setQuality((q) => (q === 'high' ? 'medium' : q === 'medium' ? 'low' : 'high'))
             }
-            className="px-2.5 py-2 rounded-full bg-slate-950/75 backdrop-blur-md border border-white/15 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-full bg-slate-950/75 backdrop-blur-md border border-white/15 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
             title="Adaptive Graphics Quality"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-sky-300" />
@@ -653,7 +620,7 @@ export function VibeyUniversePage({
           <button
             type="button"
             onClick={() => setAiOpen((v) => !v)}
-            className="px-3 py-2 rounded-full bg-gradient-to-r from-[#fde047] to-[#f59e0b] text-slate-950 text-[11px] font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            className="px-3 py-1.5 rounded-full bg-gradient-to-r from-[#fde047] to-[#f59e0b] text-slate-950 text-[11px] font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
           >
             <MessageCircleHeart className="w-3.5 h-3.5" />
             <span>{isMl ? 'വൈബി AI' : 'VIBEY AI'}</span>
@@ -662,7 +629,7 @@ export function VibeyUniversePage({
           <button
             type="button"
             onClick={() => setScreen('hub')}
-            className="px-3 py-2 rounded-full bg-slate-950/75 backdrop-blur-md border border-white/15 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            className="px-3 py-1.5 rounded-full bg-slate-950/75 backdrop-blur-md border border-white/15 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
           >
             <Compass className="w-3.5 h-3.5 text-amber-300" />
             <span>{isMl ? 'ലോകങ്ങൾ' : 'Worlds'}</span>
@@ -670,17 +637,18 @@ export function VibeyUniversePage({
 
           <button
             type="button"
-            onClick={onExitUniverse}
-            className="px-3 py-2 rounded-full bg-slate-950/75 backdrop-blur-md border border-white/15 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            onClick={() => setIsFullscreen((f) => !f)}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            className="p-2 rounded-full bg-slate-950/75 backdrop-blur-md border border-white/15 text-white cursor-pointer"
           >
-            <Home className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{isMl ? 'ഹോം' : 'Exit'}</span>
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
         </div>
       </div>
 
       {/* World Mission Checklist Pill (Desktop Top-Left below header) */}
-      <div className="pointer-events-none hidden md:flex fixed top-20 left-3 z-20 flex-col gap-1.5 max-w-xs">
+      <div className="pointer-events-none hidden md:flex absolute top-16 left-3 z-20 flex-col gap-1.5 max-w-xs">
         {currentWorldMissions.map((m) => {
           const done = completedMissions.includes(m.id);
           return (
@@ -701,7 +669,7 @@ export function VibeyUniversePage({
 
       {/* Proximity Action Prompt */}
       {(nearMission || nearPortal) && !activeMission && (
-        <div className="fixed bottom-24 sm:bottom-8 left-1/2 -translate-x-1/2 z-30">
+        <div className="absolute bottom-24 sm:bottom-8 left-1/2 -translate-x-1/2 z-30">
           <button
             type="button"
             onClick={() => setInteractTick((t) => t + 1)}
@@ -725,13 +693,13 @@ export function VibeyUniversePage({
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-emerald-500 text-white text-xs font-black shadow-xl border border-white/40">
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-emerald-500 text-white text-xs font-black shadow-xl border border-white/40">
           {toast}
         </div>
       )}
 
       {/* Desktop Controls Legend */}
-      <div className="hidden lg:flex fixed bottom-3 left-3 z-20 px-3 py-1.5 rounded-full bg-slate-950/70 backdrop-blur-md border border-white/15 text-[10px] font-bold text-slate-200 gap-3 pointer-events-none">
+      <div className="hidden lg:flex absolute bottom-3 left-3 z-20 px-3 py-1.5 rounded-full bg-slate-950/70 backdrop-blur-md border border-white/15 text-[10px] font-bold text-slate-200 gap-3 pointer-events-none">
         <span>WASD / Arrows: Move</span>
         <span>Shift: Run</span>
         <span>Space: Jump</span>
@@ -741,8 +709,7 @@ export function VibeyUniversePage({
       </div>
 
       {/* Mobile / Touch Virtual Joystick & Action Buttons */}
-      <div className="lg:hidden fixed bottom-4 left-4 right-4 z-30 flex items-end justify-between pointer-events-none">
-        {/* Virtual Joystick */}
+      <div className="lg:hidden absolute bottom-4 left-4 right-4 z-30 flex items-end justify-between pointer-events-none">
         <div
           onPointerDown={handleJoyStart}
           onPointerMove={handleJoyMove}
@@ -758,7 +725,6 @@ export function VibeyUniversePage({
           />
         </div>
 
-        {/* Action Buttons: Wave, Sit, Jump, Interact */}
         <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"

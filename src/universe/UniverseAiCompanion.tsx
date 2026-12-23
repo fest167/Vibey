@@ -111,7 +111,7 @@ export function UniverseAiCompanion({
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 w-[calc(100vw-2rem)] max-w-sm rounded-3xl bg-[#fffaf3]/95 backdrop-blur-md border border-amber-200 shadow-2xl overflow-hidden flex flex-col max-h-[68vh] text-[#4b2e1b]">
+    <div className="absolute bottom-4 right-4 z-40 w-[calc(100%-2rem)] max-w-sm rounded-3xl bg-[#fffaf3]/95 backdrop-blur-md border border-amber-200 shadow-2xl overflow-hidden flex flex-col max-h-[68%] text-[#4b2e1b]">
       <div className="px-4 py-3 bg-gradient-to-r from-amber-200/80 to-orange-100 border-b border-amber-200 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <img
