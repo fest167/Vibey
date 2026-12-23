@@ -545,6 +545,9 @@ export function speakVibeyText({
       if (idx + 1 < segments.length) {
         void ensureDecoded(idx + 1, ctx).catch(() => {});
       }
+      if (idx + 2 < segments.length) {
+        void ensureChunk(idx + 2);
+      }
 
       const { bytes, mimeType, cutePitchRate } = chunkAudio;
 
@@ -581,13 +584,43 @@ export function speakVibeyText({
               ]);
             }
             if (ctx.state === 'running') {
+              // Trim Edge TTS leading/trailing MP3 encoder silence when stitching multiple segments
+              let playbackBuffer = decoded;
+              const rawChan0 = decoded.getChannelData(0);
+              if (segments.length > 1 && decoded.length > 1024) {
+                const silenceThresh = 0.004;
+                let firstActive = 0;
+                while (firstActive < rawChan0.length && Math.abs(rawChan0[firstActive]) <= silenceThresh) {
+                  firstActive++;
+                }
+                let lastActive = rawChan0.length - 1;
+                while (lastActive > firstActive && Math.abs(rawChan0[lastActive]) <= silenceThresh) {
+                  lastActive--;
+                }
+                const padSamples = Math.floor(decoded.sampleRate * 0.012);
+                const startIdx = Math.max(0, firstActive - padSamples);
+                const endIdx = Math.min(decoded.length, lastActive + padSamples + 1);
+                const trimmedLen = endIdx - startIdx;
+                if (trimmedLen > 512 && trimmedLen < decoded.length - 512) {
+                  const trimmed = ctx.createBuffer(
+                    decoded.numberOfChannels,
+                    trimmedLen,
+                    decoded.sampleRate
+                  );
+                  for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+                    trimmed.copyToChannel(decoded.getChannelData(ch).subarray(startIdx, endIdx), ch);
+                  }
+                  playbackBuffer = trimmed;
+                }
+              }
+
               const source = ctx.createBufferSource();
-              source.buffer = decoded;
+              source.buffer = playbackBuffer;
               if (cutePitchRate && cutePitchRate > 1) {
                 source.playbackRate.value = cutePitchRate;
               }
               // Normalize perceived volume across English, Malayalam & Arabic so every language sounds equally balanced
-              const channelData = decoded.getChannelData(0);
+              const channelData = playbackBuffer.getChannelData(0);
               let sumSq = 0;
               let peak = 0;
               const step = Math.max(1, Math.floor(channelData.length / 8000));
@@ -654,6 +687,9 @@ export function speakVibeyText({
       }
     };
 
+    if (segments.length > 1) {
+      void ensureChunk(1);
+    }
     void playChunkAt(0);
   };
 

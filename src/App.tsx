@@ -100,9 +100,23 @@ function defaultGameProgress(): UserGameProgress {
 }
 
 function detectInputLanguageClient(text: string, fallback: Language = 'en'): Language {
+  if (
+    /\b(in\s+english|speak\s+(?:in\s+)?english|reply\s+in\s+english|tell\s+(?:me\s+)?in\s+english)\b|ഇംഗ്ലീഷിൽ\s*(?:പറയൂ|പറയാമോ|പറ|എഴുതൂ)/i.test(
+      text
+    )
+  ) {
+    return 'en';
+  }
+  if (
+    /\b(in\s+malayalam|speak\s+(?:in\s+)?malayalam|reply\s+in\s+malayalam|malayalathil)\b|മലയാളത്തിൽ\s*(?:പറയൂ|പറയാമോ|പറ|എഴുതൂ)/i.test(
+      text
+    )
+  ) {
+    return 'ml';
+  }
   if (/[\u0D00-\u0D7F]/.test(text)) return 'ml';
   if (
-    /\b(entha|enthu|ethra|enthokke|eppo|evide|engane|aanu|aano|alle|ille|njan|ningal|ningalkk|namaskaram|sukham|shari|venam|venda|parayoo|parayumo|chothikkan|katha|urakkam|prarthana|malayalam|vaibi|chetta|chechi|ikka|umon|mol)\b/i.test(
+    /\b(entha|enthaan|enthu|ethra|enthokke|eppo|evide|engane|aanu|aano|alle|ille|njan|ningal|ningalkk|ningalude|namaskaram|sukham|sugham|sughamano|sukhamano|shari|venam|venda|parayoo|parayamo|parayumo|paranjutharamo|padippikkamo|chothikkan|katha|oru|nalla|innathe|urakkam|prarthana|malayalam|malayalathil|vaibi|chetta|chechi|ikka|umon|mol|nanni|arivu)\b/i.test(
       text
     )
   ) {
@@ -596,7 +610,6 @@ export default function App() {
 
       const effectiveLang: Language =
         overrideLang || detectInputLanguageClient(raw, languageRef.current);
-      setLanguage(effectiveLang);
       const userSaysThanks = THANK_YOU_REGEX.test(raw);
 
       const userMsg: ChatMessage = {
@@ -664,6 +677,7 @@ export default function App() {
           body: JSON.stringify({
             message: raw,
             language: overrideLang ? effectiveLang : 'auto',
+            fallbackLanguage: languageRef.current,
             history: messages
               .slice(-10)
               .map((m) => ({
@@ -685,7 +699,6 @@ export default function App() {
             : data.detectedLanguage === 'en'
               ? 'en'
               : effectiveLang;
-        setLanguage(replyLang);
         const replyMood: VibeyMood = userSaysThanks
           ? 'happy'
           : (data.mood as VibeyMood) || 'main';

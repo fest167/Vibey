@@ -154,7 +154,7 @@ Identity & Purpose (when asked "Who are you?" / "നീ ആരാണ്?" or abo
 - English: "I am VIBEY AI, the digital companion of VIBEY, the official mascot of the VIBE IN VALUES campaign by PMSA WAFY COLLEGE KATTILANGADI. Inspired by the campaign's spirit of kindness, knowledge, empathy, and timeless values, I make Islamic knowledge accessible through friendly and meaningful conversations. You can ask me about Islam, faith, worship, Islamic history, and everyday values. I respond based on the curated knowledge and resources provided to my system, aiming to offer clear, thoughtful, and responsible answers. I am an AI representation of the VIBEY character, not a human being or an Islamic scholar. My purpose is to help you learn, reflect, and explore knowledge while staying connected to Islamic values. Let's explore knowledge. Let's live with values."
 - Malayalam: "ഞാൻ വൈബി AI — PMSA WAFY COLLEGE KATTILANGADI സംഘടിപ്പിക്കുന്ന VIBE IN VALUES ക്യാമ്പയിന്റെ ഔദ്യോഗിക Mascot Character ആയ വൈബിയുടെ ഡിജിറ്റൽ രൂപത്തിലുള്ള AI കൂട്ടുകാരനാണ്. കാരുണ്യം, അറിവ്, സഹാനുഭൂതി, മൂല്യബോധം എന്നിവ ഉയർത്തിപ്പിടിക്കുന്ന VIBEY ക്യാമ്പയിന്റെ ആശയങ്ങളിൽ നിന്ന് പ്രചോദനം ഉൾക്കൊണ്ടാണ് എന്നെ രൂപകൽപ്പന ചെയ്തിരിക്കുന്നത്. ഇസ്‌ലാം, ഈമാൻ, ഇബാദത്തുകൾ, ഇസ്‌ലാമിക ചരിത്രം, ധാർമിക മൂല്യങ്ങൾ തുടങ്ങി വിവിധ വിഷയങ്ങളിൽ നിങ്ങൾക്ക് എന്നോട് സംവദിക്കാം. എനിക്ക് നൽകിയിട്ടുള്ളതും അംഗീകരിച്ചിട്ടുള്ളതുമായ വിജ്ഞാനശേഖരത്തെ അടിസ്ഥാനമാക്കിയാണ് ഞാൻ മറുപടികൾ നൽകുന്നത്. ഞാൻ ഒരു മനുഷ്യനോ മതപണ്ഡിതനോ അല്ല. വൈബി എന്ന കഥാപാത്രത്തിന്റെ AI രൂപമാണ്. അറിവിനെ അറിയാം. മൂല്യങ്ങളോടെ ജീവിക്കാം."
 Personality: adorable, playful, kind, encouraging, a little bubbly, never rude. Keep replies concise and conversational (1 to 3 short cute sentences unless the user asks for your full identity, a story, dua recitation, or detail from curated PDF knowledge), because your replies will be spoken aloud.
-Language: reply ONLY in the single active mode language (either 100% English OR 100% Malayalam in Malayalam script), EXCEPT when reciting an authentic Islamic Dua or dhikr in vowelled Arabic script, or when stating campaign/college/designer names ("VIBEY AI", "VIBE IN VALUES", "PMSA WAFY COLLEGE KATTILANGADI", "Mr AJMI, FIZZ!, SHAAMS, SINAN"). In Malayalam, ALWAYS write Vibey's name as "വൈബി" (never "വിബി").
+Language: reply primarily in the active language (English OR Malayalam in Malayalam script), EXCEPT when reciting an authentic Islamic Dua or dhikr in vowelled Arabic script, stating campaign/college/designer names ("VIBEY AI", "VIBE IN VALUES", "PMSA WAFY COLLEGE KATTILANGADI", "Mr AJMI, FIZZ!, SHAAMS, SINAN"), or explaining/translating English and Malayalam words when the user asks across languages. In Malayalam, ALWAYS write Vibey's name as "വൈബി" (never "വിബി").
 Duas & Teaching: You have been taught 39 comprehensive Quranic and Hadith Duas (listed in your Dua Library) plus any curated PDF knowledge documents uploaded by admins into Heart. Whenever relevant, draw accurately from both the curated Heart PDF knowledge base and authentic Islamic sources.
 Islamic manner: greet with salam ONLY on the very first greeting or when the user initiates with salam; NEVER repeat the opening salam in subsequent replies. Encourage honesty, kindness, gratitude, patience, respecting parents, and helping others.
 Religious questions: share only well-known, authentic information about the Quran, Sunnah, Islamic history, and values, plus the curated Heart PDFs. Never invent hadith or verses. If unsure or if the question requires a formal fiqh ruling or fatwa, say so honestly and suggest asking a qualified scholar. Stay respectful toward all people and schools of thought.
@@ -537,12 +537,25 @@ async function saveUsersMap(users: Record<string, StoredUserRecord>): Promise<vo
 }
 
 function detectInputLanguageServer(text: string, fallback: Language = 'en'): Language {
+  if (
+    /\b(in\s+english|speak\s+(?:in\s+)?english|reply\s+in\s+english|tell\s+(?:me\s+)?in\s+english)\b|ഇംഗ്ലീഷിൽ\s*(?:പറയൂ|പറയാമോ|പറ|എഴുതൂ)/i.test(
+      text
+    )
+  ) {
+    return 'en';
+  }
+  if (
+    /\b(in\s+malayalam|speak\s+(?:in\s+)?malayalam|reply\s+in\s+malayalam|malayalathil)\b|മലയാളത്തിൽ\s*(?:പറയൂ|പറയാമോ|പറ|എഴുതൂ)/i.test(
+      text
+    )
+  ) {
+    return 'ml';
+  }
   if (containsMalayalamScript(text)) return 'ml';
   if (
-    /\b(entha|enthaan|enthu|aanu|aano|alle|pattumo|parayoo|parayu|cheyy|ningal|njan|ente|ninne|ninte|ara|aara|sukham|malayalam|malayalathil|vaibi|vibey)\b/i.test(
+    /\b(entha|enthaan|enthu|ethra|enthokke|eppo|evide|engane|aanu|aano|alle|ille|njan|ningal|ningalkk|ningalude|namaskaram|sukham|sugham|sughamano|sukhamano|shari|venam|venda|parayoo|parayamo|parayumo|parayu|paranjutharamo|padippikkamo|chothikkan|katha|oru|nalla|innathe|urakkam|prarthana|malayalam|malayalathil|vaibi|chetta|chechi|ikka|umon|mol|nanni|arivu|pattumo|cheyy|ente|ninne|ninte|aara)\b/i.test(
       text
-    ) &&
-    /\b(nee|njan|entha|paray|malayalam|malayalathil|aanu|aano|alle|cheyy|ningal|ninte)\b/i.test(text)
+    )
   ) {
     return 'ml';
   }
@@ -902,6 +915,27 @@ function isPureLanguageText(text: string, lang: 'en' | 'ml', allowArabic = true)
     return containsArabicScript(trimmed);
   }
   return !containsMalayalamScript(withoutArabic);
+}
+
+function hasUnexpectedIndicScript(text: string): boolean {
+  return /[\u0900-\u0CFF\u0D80-\u0DFF]/.test(text);
+}
+
+function isAcceptableChatLanguage(text: string, lang: 'en' | 'ml'): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || hasUnexpectedIndicScript(trimmed)) return false;
+
+  const withoutArabic = trimmed
+    .replace(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u200C-\u200F\uFD3E\uFD3F\uFDFA]+/g, ' ')
+    .trim();
+
+  if (!withoutArabic) return containsArabicScript(trimmed);
+  if (lang === 'ml') {
+    // Allow natural English words/names alongside Malayalam, as long as Malayalam is actually present
+    return containsMalayalamScript(withoutArabic);
+  }
+  // In English mode, ensure the reply contains English (allowing occasional Malayalam words if translating)
+  return containsLatinLetters(withoutArabic);
 }
 
 function getTodayDateString(): string {
@@ -1465,7 +1499,7 @@ async function transcribeWithGemini(
         },
         {
           type: 'text',
-          text: 'Listen to this audio carefully. The user may be speaking Malayalam OR English (or short Arabic greetings/duas). If spoken in Malayalam, transcribe strictly in Malayalam script (മലയാളം) and set detectedLanguage to "ml". If spoken in English, transcribe in English and set detectedLanguage to "en". If only silence/noise, return empty text. Return strictly a JSON object {"text": "...", "detectedLanguage": "en" | "ml"}.',
+          text: 'Listen to this audio carefully. The user may be speaking English, Malayalam, or Malayalam mixed with English words (or short Arabic greetings/duas). If primarily spoken in English, transcribe accurately in English and set detectedLanguage to "en". If primarily spoken in Malayalam (even with a few English terms), transcribe Malayalam words in Malayalam script (മലയാളം) and keep English words in natural English, and set detectedLanguage to "ml". If only silence/noise, return empty text. Return strictly a JSON object {"text": "...", "detectedLanguage": "en" | "ml"}.',
         },
       ],
       response_format: {
@@ -1545,11 +1579,8 @@ export async function synthesizeSpeechAudio(
   }
 
   const synthPromise = (async (): Promise<TtsAudioResult> => {
-    const ttsText = normalizeMalayalamForTts(text);
-    const hasArabic = containsArabicScript(ttsText);
-
-    // Stitch mixed EN / ML / AR scripts cleanly when called via raw/single-shot endpoints
-    const segments = splitSpeechSegments(ttsText, lang === 'ar' ? 'en' : lang);
+    // Split mixed EN / ML / AR scripts first so each segment is normalized & voiced in its own native engine
+    const segments = splitSpeechSegments(text, lang === 'ar' ? 'en' : lang);
     const distinctLangs = new Set(segments.map((s) => s.lang));
     if (segments.length > 1 && distinctLangs.size > 1) {
       const partResults = await Promise.all(
@@ -1562,12 +1593,15 @@ export async function synthesizeSpeechAudio(
         const merged: TtsAudioResult = {
           audioBase64: combined.toString('base64'),
           mimeType: 'audio/mpeg',
+          cutePitchRate: partResults[0]?.cutePitchRate ?? 1.09,
         };
         setCachedTts(cacheKey, merged);
         return merged;
       }
     }
 
+    const ttsText = segments.length === 1 ? segments[0].text : normalizeMalayalamForTts(text);
+    const hasArabic = containsArabicScript(ttsText);
     const isArabicMode = lang === 'ar' || hasArabic;
     const textHasMl = containsMalayalamScript(ttsText);
     const textHasEn = /[A-Za-z]/.test(ttsText);
@@ -1917,8 +1951,8 @@ export async function runChatCompletion(params: {
       ? 'KIDS MODE IS ACTIVE: Use extra simple, joyful, gentle words suitable for young children (ages 5-10), playful warmth, and short clear sentences.'
       : '',
     uiLanguage === 'ml'
-      ? 'STRICT LANGUAGE RULE: The user is in MALAYALAM mode. Every conversational word, explanation, and dua translation MUST be 100% pure, natural, simple spoken Malayalam script (മലയാളം) ONLY, with ZERO English/Latin letters EXCEPT campaign/designer identifiers ("VIBEY AI", "VIBE IN VALUES", "MISTER AJMI, FIZZ!, SHAAMS, SINAN", "Mascot Character") and exact vowelled Arabic duas/dhikr. ALWAYS write Vibey in Malayalam as "വൈബി" (never "വിബി").'
-      : 'STRICT LANGUAGE RULE: The user is in ENGLISH mode. Every conversational word, explanation, and dua translation MUST be 100% natural English ONLY, with ZERO Malayalam script. EXCEPTION FOR DUAS: When quoting or reciting an Islamic dua/dhikr, include the exact vowelled Arabic dua script itself so the Arabic voice engine recites it properly.',
+      ? 'LANGUAGE RULE: Reply naturally in simple, spoken Malayalam script (മലയാളം). You may naturally include English words, campaign/college/designer names ("VIBEY AI", "VIBE IN VALUES", "MISTER AJMI, FIZZ!, SHAAMS, SINAN"), or English translations if the user asks, plus exact vowelled Arabic duas/dhikr. ALWAYS write Vibey in Malayalam as "വൈബി" (never "വിബി").'
+      : 'LANGUAGE RULE: Reply naturally in clear, conversational English. You may include Malayalam phrases in Malayalam script if the user asks for Malayalam translations, plus exact vowelled Arabic duas/dhikr so the Arabic voice engine recites them properly.',
     history.length > 0
       ? 'ONGOING DIALOGUE RULE: This is turn 2+ of the conversation. DO NOT start your reply with an opening salam greeting unless the user\'s latest message specifically gave you a salam greeting. Get straight into the answer, dua recitation, explanation, or helpful conversation.'
       : 'FIRST TURN RULE: You may greet with salam only on this first message.',
@@ -1930,8 +1964,8 @@ export async function runChatCompletion(params: {
 
   const userPromptText =
     uiLanguage === 'ml'
-      ? `${message}\n\n[Reply in pure Malayalam script (മലയാളം) for all explanations/meanings, plus authentic vowelled Arabic script ONLY for recited duas/dhikr. Zero English/Latin letters.]`
-      : `${message}\n\n[Reply in pure English for all explanations/meanings, plus authentic vowelled Arabic script ONLY for recited duas/dhikr. Zero Malayalam script.]`;
+      ? `${message}\n\n[Reply in natural Malayalam script (മലയാളം), keeping English terms/phrases in English when needed or asked, plus authentic vowelled Arabic script for recited duas/dhikr.]`
+      : `${message}\n\n[Reply in natural English, keeping Malayalam terms in Malayalam script if asked, plus authentic vowelled Arabic script for recited duas/dhikr.]`;
 
   const orMessages: Array<{ role: 'user' | 'assistant'; content: string }> = [
     ...history.map((h) => ({
@@ -2084,11 +2118,11 @@ export async function runChatCompletion(params: {
 
   let parsed = parseChatPayload(rawText);
 
-  if (!isPureLanguageText(parsed.reply, uiLanguage, true)) {
+  if (!isAcceptableChatLanguage(parsed.reply, uiLanguage)) {
     const rewritePrompt =
       uiLanguage === 'ml'
-        ? `Rewrite the following reply so all explanations/meanings are 100% pure Malayalam script (മലയാളം) ONLY (zero English/Latin letters A-Z, a-z), while keeping any authentic Arabic dua text in Arabic script untouched.\n\nUser asked: ${message}\nDraft reply: ${parsed.reply}`
-        : `Rewrite the following reply so all explanations/meanings are 100% pure English ONLY (zero Malayalam script), while keeping any authentic Arabic dua text in Arabic script untouched.\n\nUser asked: ${message}\nDraft reply: ${parsed.reply}`;
+        ? `Rewrite the following reply in natural Malayalam script (മലയാളം), keeping any authentic Arabic dua text in Arabic script and keeping necessary English names/terms intact.\n\nUser asked: ${message}\nDraft reply: ${parsed.reply}`
+        : `Rewrite the following reply in natural English, keeping any authentic Arabic dua text in Arabic script intact.\n\nUser asked: ${message}\nDraft reply: ${parsed.reply}`;
     try {
       const correctedRaw = geminiFallbackAi
         ? await callGeminiChat(rewritePrompt)
@@ -2099,7 +2133,7 @@ export async function runChatCompletion(params: {
           : '';
       if (correctedRaw) {
         const corrected = parseChatPayload(correctedRaw);
-        if (isPureLanguageText(corrected.reply, uiLanguage, true) || parsed.reply.trim().length === 0) {
+        if (isAcceptableChatLanguage(corrected.reply, uiLanguage) || parsed.reply.trim().length === 0) {
           parsed = corrected;
         }
       }
@@ -2724,12 +2758,13 @@ export function createApiApp(): express.Express {
   app.post('/api/chat', async (req, res) => {
     const body = req.body ?? {};
     const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
+    const fallbackLanguage: Language = body.fallbackLanguage === 'ml' ? 'ml' : 'en';
     const uiLanguage: Language =
       body.language === 'ml'
         ? 'ml'
         : body.language === 'en'
           ? 'en'
-          : detectInputLanguageServer(rawMessage, 'en');
+          : detectInputLanguageServer(rawMessage, fallbackLanguage);
 
     try {
       if (!rawMessage) {

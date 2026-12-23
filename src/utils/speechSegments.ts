@@ -12,6 +12,8 @@ const ARABIC_RUN_REGEX =
 
 const ARABIC_DETECT_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
 const MALAYALAM_DETECT_REGEX = /[\u0D00-\u0D7F]/;
+const LATIN_RUN_REGEX =
+  /([A-Za-z][A-Za-z0-9'’\-]*(?:[\s,.:;!&/()\[\]"'’–—\-]+[A-Za-z0-9][A-Za-z0-9'’\-]*)*[.!?]?)/g;
 
 export function cleanTextForSpeech(raw: string): string {
   return raw
@@ -121,15 +123,16 @@ function splitLongText(text: string, firstChunkMax: number, nextChunkMax: number
 }
 
 /**
- * Splits mixed Arabic duas (`ar` -> ZariyahNeural) cleanly from spoken English (`AnaNeural`) or Malayalam (`SobhanaNeural`)
- * without choppy mid-sentence speaker hopping, while normalizing Vibey's name ("വൈബി" / "Vye-bee").
+ * Splits mixed replies cleanly by script (Arabic -> ZariyahNeural, Malayalam -> SobhanaNeural, English -> AnaNeural)
+ * so English words/sentences are always spoken by the English voice even when the app is in Malayalam mode.
  */
 export function splitSpeechSegments(rawText: string, baseLang: Language): SpeechSegment[] {
   const clean = cleanTextForSpeech(rawText);
   if (!clean) return [];
 
+  const textHasMalayalam = MALAYALAM_DETECT_REGEX.test(clean);
   const parts = clean.split(ARABIC_RUN_REGEX);
-  const segments: SpeechSegment[] = [];
+  const rawSegments: SpeechSegment[] = [];
 
   for (const rawPart of parts) {
     const part = rawPart.trim();
@@ -138,36 +141,72 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
     if (ARABIC_DETECT_REGEX.test(part)) {
       const normalizedAr = normalizeArabicForTts(part);
       if (!normalizedAr) continue;
-      const pieces = splitLongText(normalizedAr, 240, 280, segments.length === 0);
-      for (const piece of pieces) {
-        segments.push({ text: piece, lang: 'ar' });
-      }
+      rawSegments.push({ text: normalizedAr, lang: 'ar' });
       continue;
     }
 
-    const cleanedNonAr = part
-      .replace(/^[-–—:;,.\s()\[\]"']+|[-–—:;\s()\[\]"']+$/g, '')
-      .trim();
-    if (!cleanedNonAr || !/[A-Za-z0-9\u0D00-\u0D7F]/.test(cleanedNonAr)) continue;
+    // Keep standalone "Vibey" inside Malayalam phrases in Malayalam so it doesn't trigger an unnecessary speaker switch,
+    // while leaving "Vibey" inside English phrases ("VIBEY AI", "Hello Vibey") in English.
+    const prepared = textHasMalayalam
+      ? part
+          .replace(/(?<![A-Za-z'’]\s*)(?:vibey|vibeey|vye-?bee)(?!\s*['’]?[A-Za-z])/gi, 'വൈബി')
+          .replace(/വിബി/g, 'വൈബി')
+      : part;
 
-    const partHasMl = MALAYALAM_DETECT_REGEX.test(cleanedNonAr);
-    const partHasEn = /[A-Za-z]/.test(cleanedNonAr);
-    const partLang: Language = partHasMl
-      ? 'ml'
-      : partHasEn
-        ? 'en'
-        : baseLang;
+    const scriptChunks = prepared.split(LATIN_RUN_REGEX);
+    for (const rawSub of scriptChunks) {
+      const sub = rawSub
+        .replace(/^[-–—:;,.\s()\[\]"']+|[-–—:;\s()\[\]"']+$/g, '')
+        .trim();
+      if (!sub || !/[A-Za-z0-9\u0D00-\u0D7F]/.test(sub)) continue;
 
-    const prepared =
-      partLang === 'ml'
-        ? normalizeMalayalamForTts(cleanedNonAr)
-        : cleanedNonAr.replace(/\b(?:vibey|vibeey|വിബി)\b/gi, 'Vye-bee');
+      const subHasMl = MALAYALAM_DETECT_REGEX.test(sub);
+      const subHasEn = /[A-Za-z]/.test(sub);
 
-    const pieces = splitLongText(prepared, 170, 220, segments.length === 0);
-    for (const piece of pieces) {
-      segments.push({ text: piece, lang: partLang });
+      let chunkLang: Language;
+      if (subHasMl && !subHasEn) {
+        chunkLang = 'ml';
+      } else if (subHasEn && !subHasMl) {
+        chunkLang = 'en';
+      } else if (subHasMl) {
+        chunkLang = 'ml';
+      } else {
+        chunkLang = textHasMalayalam ? 'ml' : baseLang;
+      }
+
+      const finalChunkText =
+        chunkLang === 'ml'
+          ? normalizeMalayalamForTts(sub)
+          : sub
+              .replace(/വിബി/g, 'Vye-bee')
+              .replace(/\b(?:vibey|vibeey)\b/gi, 'Vye-bee')
+              .replace(/(\d+)\s*:\s*(\d+)/g, '$1 verse $2');
+
+      if (!finalChunkText) continue;
+      rawSegments.push({ text: finalChunkText, lang: chunkLang });
     }
   }
 
-  return segments;
+  // Merge adjacent segments of the same language before chunking long text
+  const mergedSegments: SpeechSegment[] = [];
+  for (const seg of rawSegments) {
+    const prev = mergedSegments[mergedSegments.length - 1];
+    if (prev && prev.lang === seg.lang) {
+      prev.text = `${prev.text} ${seg.text}`.replace(/\s+/g, ' ').trim();
+    } else {
+      mergedSegments.push({ ...seg });
+    }
+  }
+
+  const finalSegments: SpeechSegment[] = [];
+  for (const seg of mergedSegments) {
+    const firstMax = seg.lang === 'ar' ? 240 : 170;
+    const nextMax = seg.lang === 'ar' ? 280 : 220;
+    const pieces = splitLongText(seg.text, firstMax, nextMax, finalSegments.length === 0);
+    for (const piece of pieces) {
+      finalSegments.push({ text: piece, lang: seg.lang });
+    }
+  }
+
+  return finalSegments;
 }
