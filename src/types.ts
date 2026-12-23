@@ -93,10 +93,24 @@ export interface SiteDesignConfig {
 
 export type AppPage = 'home' | 'game' | 'dew' | 'values';
 
+export type WorldId =
+  | 'digital'
+  | 'humanity'
+  | 'lifestyle'
+  | 'knowledge'
+  | 'relationship';
+
 export interface UserGameProgress {
   date: string;
   completedScenes: string[];
   points: number;
+  xp?: number;
+  level?: number;
+  unlockedWorlds?: WorldId[];
+  completedMissions?: string[];
+  badges?: string[];
+  dailyMissionDate?: string;
+  dailyMissionDone?: boolean;
 }
 
 export type UserValueChecks = Record<string, string[]>;

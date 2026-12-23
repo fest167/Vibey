@@ -195,7 +195,7 @@ export function LaptopInterface({
               }`}
             >
               <Gamepad2 className="w-3.5 h-3.5 text-amber-600" />
-              <span>Day Game</span>
+              <span>Universe</span>
             </button>
             <button
               type="button"

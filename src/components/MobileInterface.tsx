@@ -257,7 +257,7 @@ export function MobileInterface({
           }`}
         >
           <Gamepad2 className="w-3 h-3 text-amber-600" />
-          <span>Game</span>
+          <span>Universe</span>
         </button>
         <button
           type="button"

@@ -41,7 +41,7 @@ import {
 import type { ComprehensiveDua } from './data/comprehensiveDuas';
 import { MobileInterface } from './components/MobileInterface';
 import { LaptopInterface } from './components/LaptopInterface';
-import { DayGamePage } from './components/DayGamePage';
+import { VibeyUniversePage } from './universe/VibeyUniversePage';
 import { DewLibraryPage } from './components/DewLibraryPage';
 import { ValueCheckPage, computeTodayKey, computeValuePoints } from './components/ValueCheckPage';
 import { SettingsModal } from './components/SettingsModal';
@@ -185,6 +185,17 @@ function loadLocalUserBundle(username?: string): StoredUserBundle {
               ? rawGp.completedScenes
               : [],
             points: typeof rawGp.points === 'number' ? rawGp.points : 0,
+            xp: typeof rawGp.xp === 'number' ? rawGp.xp : undefined,
+            level: typeof rawGp.level === 'number' ? rawGp.level : undefined,
+            unlockedWorlds: Array.isArray(rawGp.unlockedWorlds) ? rawGp.unlockedWorlds : undefined,
+            completedMissions: Array.isArray(rawGp.completedMissions)
+              ? rawGp.completedMissions
+              : undefined,
+            badges: Array.isArray(rawGp.badges) ? rawGp.badges : undefined,
+            dailyMissionDate:
+              typeof rawGp.dailyMissionDate === 'string' ? rawGp.dailyMissionDate : undefined,
+            dailyMissionDone:
+              typeof rawGp.dailyMissionDone === 'boolean' ? rawGp.dailyMissionDone : undefined,
           }
         : defaultGameProgress();
 
@@ -265,8 +276,29 @@ function makeTitleFromText(text: string, category: TreasuryCategory, lang: Langu
 
 export default function App() {
   const [language, setLanguage] = useState<Language>('en');
-  const [activePage, setActivePage] = useState<AppPage>('home');
+  const [activePage, setActivePage] = useState<AppPage>(() =>
+    typeof window !== 'undefined' && window.location.pathname === '/universe' ? 'game' : 'home'
+  );
   const [isMuted, setIsMuted] = useState(false);
+
+  const selectPage = useCallback((nextPage: AppPage) => {
+    setActivePage(nextPage);
+    if (typeof window !== 'undefined') {
+      const targetPath = nextPage === 'game' ? '/universe' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      setActivePage(window.location.pathname === '/universe' ? 'game' : 'home');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const [vibeyState, setVibeyState] = useState<VibeyState>('idle');
   const vibeyStateRef = useRef<VibeyState>('idle');
@@ -1486,28 +1518,6 @@ export default function App() {
 
   const handleUpdateGameProgress = useCallback((next: UserGameProgress) => {
     setGameProgress(next);
-    const today = computeTodayKey();
-    if (next.completedScenes.length > 0) {
-      setValueChecks((prev) => {
-        const baseIds = Array.isArray(prev[today]) ? prev[today] : [];
-        const addIds: string[] = [];
-        if (!baseIds.includes('day_game')) addIds.push('day_game');
-        if (next.completedScenes.includes('wake_up') && !baseIds.includes('morning_zikr')) {
-          addIds.push('morning_zikr');
-        }
-        if (next.completedScenes.includes('evening_zikr') && !baseIds.includes('evening_zikr')) {
-          addIds.push('evening_zikr');
-        }
-        if (next.completedScenes.includes('bedtime') && !baseIds.includes('sleep_zikr')) {
-          addIds.push('sleep_zikr');
-        }
-        if (addIds.length === 0) return prev;
-        return {
-          ...prev,
-          [today]: [...baseIds, ...addIds],
-        };
-      });
-    }
   }, []);
 
   const handleAuthenticated = useCallback(
@@ -1540,7 +1550,11 @@ export default function App() {
         setValueChecks(defaultValueChecks());
         setGameProgress(defaultGameProgress());
       }
-      setActivePage('home');
+      if (typeof window !== 'undefined' && window.location.pathname === '/universe') {
+        setActivePage('game');
+      } else {
+        setActivePage('home');
+      }
       setAuthSession(session);
       try {
         sessionStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
@@ -1753,7 +1767,7 @@ export default function App() {
     language,
     onChangeLanguage: handleChangeLanguage,
     activePage,
-    onSelectPage: setActivePage,
+    onSelectPage: selectPage,
     valuePoints: todayValuePoints,
     isMuted,
     onToggleMute: handleToggleMute,
@@ -1820,6 +1834,21 @@ export default function App() {
           <MobileInterface {...sharedProps} />
           <LaptopInterface {...sharedProps} />
         </div>
+      ) : activePage === 'game' ? (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <VibeyUniversePage
+            language={language}
+            userName={authSession.username || authSession.name}
+            isMuted={isMuted}
+            gameProgress={gameProgress}
+            onUpdateProgress={handleUpdateGameProgress}
+            onToggleMute={handleToggleMute}
+            onSpeakText={(text, lang, targetMood = 'main', happy = false) =>
+              speakAndAnimate(text, lang, targetMood, happy)
+            }
+            onExitUniverse={() => selectPage('home')}
+          />
+        </div>
       ) : (
         <div className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-2.5 sm:py-4 flex flex-col gap-2.5 overflow-hidden">
           {/* Persistent Sub-Page Header */}
@@ -1843,7 +1872,7 @@ export default function App() {
             >
               <button
                 type="button"
-                onClick={() => setActivePage('home')}
+                onClick={() => selectPage('home')}
                 className="px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 text-[#7c553b] hover:text-[#4b2e1b] whitespace-nowrap cursor-pointer"
               >
                 <Home className="w-3.5 h-3.5" />
@@ -1851,19 +1880,15 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setActivePage('game')}
-                className={`px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                  activePage === 'game'
-                    ? 'bg-white text-[#4b2e1b] shadow-sm'
-                    : 'text-[#7c553b] hover:text-[#4b2e1b]'
-                }`}
+                onClick={() => selectPage('game')}
+                className="px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer text-[#7c553b] hover:text-[#4b2e1b]"
               >
                 <Gamepad2 className="w-3.5 h-3.5 text-amber-600" />
-                <span>Day Game</span>
+                <span>Universe</span>
               </button>
               <button
                 type="button"
-                onClick={() => setActivePage('dew')}
+                onClick={() => selectPage('dew')}
                 className={`px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                   activePage === 'dew'
                     ? 'bg-white text-[#4b2e1b] shadow-sm'
@@ -1875,7 +1900,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setActivePage('values')}
+                onClick={() => selectPage('values')}
                 className={`px-3 py-1.5 text-xs font-extrabold rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                   activePage === 'values'
                     ? 'bg-white text-[#4b2e1b] shadow-sm'
@@ -1963,21 +1988,6 @@ export default function App() {
           </header>
 
           <main className="flex-1 min-h-0 overflow-hidden">
-            {activePage === 'game' && (
-              <DayGamePage
-                language={language}
-                vibeyState={vibeyState}
-                mood={mood}
-                talkPulse={talkPulse}
-                isMuted={isMuted}
-                gameProgress={gameProgress}
-                onUpdateProgress={handleUpdateGameProgress}
-                onSpeakText={(text, lang, targetMood = 'main', happy = false) =>
-                  speakAndAnimate(text, lang, targetMood, happy)
-                }
-                onPokeVibey={handlePokeVibey}
-              />
-            )}
             {activePage === 'dew' && (
               <DewLibraryPage
                 language={language}
@@ -1989,7 +1999,11 @@ export default function App() {
                 onDeleteDewItem={handleDeleteDewItem}
                 onListen={(text, lang, m) => speakAndAnimate(text, lang, m || 'reading', false)}
                 onAskVibey={(prompt) => {
-                  setActivePage('home');
+                  if (typeof window !== 'undefined' && window.location.pathname === '/universe') {
+        setActivePage('game');
+      } else {
+        setActivePage('home');
+      }
                   void sendMessage(prompt);
                 }}
               />
