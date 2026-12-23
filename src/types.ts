@@ -153,9 +153,37 @@ export interface HeartPdfDocument {
   uploadedAt: number;
 }
 
+export interface DailyValueTask {
+  id: string;
+  points: number;
+  titleEn: string;
+  titleMl: string;
+  descEn: string;
+  descMl: string;
+}
+
+export type CustomDewCategory = 'dua' | 'zikr' | 'story' | 'heart';
+
+export interface CustomDewItem {
+  id: string;
+  category: CustomDewCategory;
+  badge?: string;
+  titleEn: string;
+  titleMl: string;
+  arabic?: string;
+  transliteration?: string;
+  bodyEn: string;
+  bodyMl: string;
+  reference?: string;
+  createdAt: number;
+}
+
 export interface SiteConfig {
   texts: Record<Language, SiteLocalizedTexts>;
   design: SiteDesignConfig;
   assistant: SiteAssistantConfig;
+  valueTasks: DailyValueTask[];
+  customDewItems: CustomDewItem[];
+  dewHiddenIds: string[];
   updatedAt: number;
 }

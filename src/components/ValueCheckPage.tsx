@@ -1,129 +1,31 @@
-import { useMemo } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   Award,
   CheckCircle2,
   Circle,
   MoonStar,
+  Plus,
   Sparkles,
+  Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
-import type { Language, UserValueChecks, VibeyMood } from '../types';
+import { DEFAULT_VALUE_TASKS } from '../data/valueTasks';
+import type { DailyValueTask, Language, UserValueChecks, VibeyMood } from '../types';
 
-export interface DailyValueTask {
-  id: string;
-  points: number;
-  titleEn: string;
-  titleMl: string;
-  descEn: string;
-  descMl: string;
-}
-
-export const DAILY_VALUE_TASKS: DailyValueTask[] = [
-  {
-    id: 'fajr',
-    points: 15,
-    titleEn: 'Fajr Prayer on Time',
-    titleMl: 'സുബ്ഹി നമസ്കാരം കൃത്യസമയത്ത്',
-    descEn: 'Started the day by answering the call to Fajr',
-    descMl: 'പ്രഭാതത്തിൽ നമസ്കാരത്തോടെ ദിവസം തുടങ്ങി',
-  },
-  {
-    id: 'dhuhr',
-    points: 10,
-    titleEn: 'Dhuhr Prayer',
-    titleMl: 'ളുഹ്ർ നമസ്കാരം',
-    descEn: 'Paused at midday to remember Allah',
-    descMl: 'മധ്യാഹ്നത്തിൽ അല്ലാഹുവിനെ സ്മരിച്ചു',
-  },
-  {
-    id: 'asr',
-    points: 10,
-    titleEn: 'Asr Prayer',
-    titleMl: 'അസ്ർ നമസ്കാരം',
-    descEn: 'Protected the afternoon prayer',
-    descMl: 'സായാഹ്ന നമസ്കാരം കൃത്യമായി നിർവ്വഹിച്ചു',
-  },
-  {
-    id: 'maghrib',
-    points: 10,
-    titleEn: 'Maghrib Prayer',
-    titleMl: 'മഗ്‌രിബ് നമസ്കാരം',
-    descEn: 'Thanked Allah at sunset',
-    descMl: 'സൂര്യാസ്തമയ സമയത്ത് നമസ്കാരം നിർവ്വഹിച്ചു',
-  },
-  {
-    id: 'isha',
-    points: 10,
-    titleEn: 'Isha Prayer',
-    titleMl: 'ഇശാ നമസ്കാരം',
-    descEn: 'Ended the evening prayers with peace',
-    descMl: 'രാത്രിയിലെ നമസ്കാരം ശാന്തിയോടെ നിർവ്വഹിച്ചു',
-  },
-  {
-    id: 'morning_zikr',
-    points: 10,
-    titleEn: 'Morning Zikr & Wake-Up Dua',
-    titleMl: 'പ്രഭാത ദിക്റുകളും പ്രാർത്ഥനയും',
-    descEn: 'Remembered Allah upon waking up',
-    descMl: 'ഉണർന്നപ്പോൾ ദിക്റുകൾ ചൊല്ലി',
-  },
-  {
-    id: 'quran',
-    points: 15,
-    titleEn: "Qur'an Reading / Reflection",
-    titleMl: 'ഖുർആൻ പാരായണം / ചിന്ത',
-    descEn: 'Read or listened to at least a few verses today',
-    descMl: 'ഇന്ന് കുറച്ചു ആയത്തുകളെങ്കിലും ഓതി അല്ലെങ്കിൽ കേട്ടു',
-  },
-  {
-    id: 'parents',
-    points: 10,
-    titleEn: 'Respected Parents & Elders',
-    titleMl: 'മാതാപിതാക്കളോടും മുതിർന്നവരോടും ആദരവ്',
-    descEn: 'Spoke kindly and helped at home',
-    descMl: 'വീട്ടിൽ സ്നേഹത്തോടെയും ബഹുമാനത്തോടെയും പെരുമാറി',
-  },
-  {
-    id: 'kindness',
-    points: 10,
-    titleEn: 'Kindness, Charity or Smile',
-    titleMl: 'നന്മ, സഹായം അല്ലെങ്കിൽ പുഞ്ചിരി',
-    descEn: 'Shared goodness with a friend, neighbor, or animal',
-    descMl: 'മറ്റുള്ളവർക്ക് ഒരു ചെറിയ സഹായമോ സന്തോഷമോ നൽകി',
-  },
-  {
-    id: 'evening_zikr',
-    points: 10,
-    titleEn: 'Evening Adhkar',
-    titleMl: 'സായാഹ്ന അസ്കാർ',
-    descEn: 'Recited protective Zikr at dusk',
-    descMl: 'വൈകുന്നേരത്തെ ദിക്റുകൾ ചൊല്ലി',
-  },
-  {
-    id: 'sleep_zikr',
-    points: 10,
-    titleEn: 'Bedtime Zikr & Clean Heart',
-    titleMl: 'ഉറങ്ങുന്നതിന് മുമ്പുള്ള ദിക്റും ക്ഷമയും',
-    descEn: 'Recited Bismika Allahumma & forgave others before sleep',
-    descMl: 'ഉറങ്ങും മുമ്പ് ദിക്ർ ചൊല്ലി മനസ്സ് ശുദ്ധമാക്കി',
-  },
-  {
-    id: 'day_game',
-    points: 10,
-    titleEn: 'A Day with Vibey Storyboard',
-    titleMl: 'വൈബി 3D സ്റ്റോറിബോർഡ് ഗെയിം',
-    descEn: 'Practiced daily Duas in the 3D Day Game',
-    descMl: '3D ഗെയിമിലൂടെ ദൈനംദിന ദിക്റുകൾ പരിശീലിച്ചു',
-  },
-];
+export { DEFAULT_VALUE_TASKS };
+export type { DailyValueTask };
 
 export function computeTodayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function computeValuePoints(checkedIds: string[]): number {
+export function computeValuePoints(
+  checkedIds: string[],
+  tasks: DailyValueTask[] = DEFAULT_VALUE_TASKS
+): number {
   const set = new Set(checkedIds);
-  return DAILY_VALUE_TASKS.reduce(
+  return tasks.reduce(
     (sum, t) => (set.has(t.id) ? sum + t.points : sum),
     0
   );
@@ -132,31 +34,55 @@ export function computeValuePoints(checkedIds: string[]): number {
 interface ValueCheckPageProps {
   language: Language;
   userName: string;
+  tasks: DailyValueTask[];
   valueChecks: UserValueChecks;
+  isAdmin?: boolean;
   onToggleItem: (taskId: string) => void;
+  onAddTask?: (task: Omit<DailyValueTask, 'id'>) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
   onSpeakReview: (text: string, lang: Language, mood?: VibeyMood, happy?: boolean) => void;
 }
 
 export function ValueCheckPage({
   language,
   userName,
+  tasks,
   valueChecks,
+  isAdmin = false,
   onToggleItem,
+  onAddTask,
+  onDeleteTask,
   onSpeakReview,
 }: ValueCheckPageProps) {
   const isMl = language === 'ml';
   const todayKey = computeTodayKey();
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [titleEn, setTitleEn] = useState('');
+  const [titleMl, setTitleMl] = useState('');
+  const [descEn, setDescEn] = useState('');
+  const [descMl, setDescMl] = useState('');
+  const [pointsInput, setPointsInput] = useState('10');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [adminError, setAdminError] = useState<string | null>(null);
+
   const activeChecks = useMemo(
     () => (Array.isArray(valueChecks[todayKey]) ? valueChecks[todayKey] : []),
     [valueChecks, todayKey]
   );
   const checkedSet = useMemo(() => new Set(activeChecks), [activeChecks]);
+  const completedCount = useMemo(
+    () => tasks.filter((t) => checkedSet.has(t.id)).length,
+    [tasks, checkedSet]
+  );
 
   const maxPoints = useMemo(
-    () => DAILY_VALUE_TASKS.reduce((acc, t) => acc + t.points, 0),
-    []
+    () => tasks.reduce((acc, t) => acc + t.points, 0),
+    [tasks]
   );
-  const earnedPoints = useMemo(() => computeValuePoints(activeChecks), [activeChecks]);
+  const earnedPoints = useMemo(
+    () => computeValuePoints(activeChecks, tasks),
+    [activeChecks, tasks]
+  );
   const percentage = Math.round((earnedPoints / Math.max(1, maxPoints)) * 100);
 
   const badge = useMemo(() => {
@@ -188,14 +114,58 @@ export function ValueCheckPage({
     const merged = new Map<string, number>();
     for (const [dateKey, ids] of Object.entries(valueChecks || {})) {
       if (Array.isArray(ids)) {
-        merged.set(dateKey, computeValuePoints(ids));
+        merged.set(dateKey, computeValuePoints(ids, tasks));
       }
     }
     merged.set(todayKey, earnedPoints);
     return Array.from(merged.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
       .slice(-7);
-  }, [valueChecks, todayKey, earnedPoints]);
+  }, [valueChecks, tasks, todayKey, earnedPoints]);
+
+  const handleCreateTask = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!onAddTask || busyId) return;
+    const cleanEn = titleEn.trim();
+    const cleanMl = titleMl.trim();
+    if (!cleanEn && !cleanMl) return;
+
+    const pts = Math.min(100, Math.max(1, Math.round(Number(pointsInput) || 10)));
+    setBusyId('__add__');
+    setAdminError(null);
+    try {
+      await onAddTask({
+        points: pts,
+        titleEn: cleanEn || cleanMl,
+        titleMl: cleanMl || cleanEn,
+        descEn: descEn.trim() || descMl.trim() || (cleanEn || cleanMl),
+        descMl: descMl.trim() || descEn.trim() || (cleanMl || cleanEn),
+      });
+      setTitleEn('');
+      setTitleMl('');
+      setDescEn('');
+      setDescMl('');
+      setPointsInput('10');
+      setShowAddForm(false);
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Failed to add Value Check item.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRemoveTask = async (taskId: string) => {
+    if (!onDeleteTask || busyId) return;
+    setBusyId(taskId);
+    setAdminError(null);
+    try {
+      await onDeleteTask(taskId);
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Failed to delete Value Check item.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div className="h-full min-h-0 flex flex-col lg:grid lg:grid-cols-[340px_1fr] gap-3 overflow-hidden">
@@ -215,7 +185,7 @@ export function ValueCheckPage({
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-extrabold">
-              {activeChecks.length}/{DAILY_VALUE_TASKS.length} Done
+              {completedCount}/{tasks.length} Done
             </span>
           </div>
 
@@ -285,59 +255,188 @@ export function ValueCheckPage({
         </button>
       </div>
 
-      {/* Right Scrollable Checklist */}
+      {/* Right Scrollable Checklist + Admin Add/Delete Controls */}
       <div className="vibey-card-surface border rounded-3xl p-3.5 flex flex-col min-h-0 overflow-hidden shadow-xs">
-        <div className="shrink-0 flex items-center justify-between pb-2.5 mb-2 border-b border-[#edd4bc]">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2 border-b border-[#edd4bc]">
           <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#4b2e1b]">
             <Sparkles className="w-4 h-4 text-amber-500" />
-            <span>Tick Your Daily Muslim Values & Duties</span>
+            <span>Tick Your Daily Muslim Values &amp; Duties</span>
           </div>
-          <span className="text-[11px] font-bold text-[#7c553b]">
-            Saved privately for @{userName}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold text-[#7c553b]">
+              Saved privately for @{userName}
+            </span>
+            {isAdmin && onAddTask && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddForm((v) => !v);
+                  setAdminError(null);
+                }}
+                className="px-2.5 py-1 rounded-full bg-[#6e452b] hover:bg-[#57351f] text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              >
+                {showAddForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                <span>{showAddForm ? (isMl ? 'അടയ്ക്കുക' : 'Close') : isMl ? 'ചേർക്കൂ' : 'Add Task'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5 content-start">
-          {DAILY_VALUE_TASKS.map((task) => {
-            const done = checkedSet.has(task.id);
-            return (
+        {adminError && (
+          <div className="shrink-0 mb-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-800">
+            {adminError}
+          </div>
+        )}
+
+        {isAdmin && showAddForm && (
+          <form
+            onSubmit={handleCreateTask}
+            className="shrink-0 mb-2.5 rounded-2xl bg-amber-50/90 border border-amber-200 p-3 space-y-2"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={titleEn}
+                onChange={(e) => setTitleEn(e.target.value)}
+                placeholder="Title (English)"
+                maxLength={120}
+                className="px-3 py-1.5 rounded-xl bg-white border border-[#e2c6ab] text-xs font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+              <input
+                type="text"
+                value={titleMl}
+                onChange={(e) => setTitleMl(e.target.value)}
+                placeholder="തലക്കെട്ട് (മലയാളം)"
+                maxLength={120}
+                className="px-3 py-1.5 rounded-xl bg-white border border-[#e2c6ab] text-xs font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={pointsInput}
+                onChange={(e) => setPointsInput(e.target.value)}
+                placeholder="Points (1-100)"
+                className="px-3 py-1.5 rounded-xl bg-white border border-[#e2c6ab] text-xs font-bold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={descEn}
+                onChange={(e) => setDescEn(e.target.value)}
+                placeholder="Short description (English)"
+                maxLength={240}
+                className="px-3 py-1.5 rounded-xl bg-white border border-[#e2c6ab] text-xs font-semibold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+              <input
+                type="text"
+                value={descMl}
+                onChange={(e) => setDescMl(e.target.value)}
+                placeholder="വിവരണം (മലയാളം)"
+                maxLength={240}
+                className="px-3 py-1.5 rounded-xl bg-white border border-[#e2c6ab] text-xs font-semibold text-[#4b2e1b] focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
               <button
-                key={task.id}
                 type="button"
-                onClick={() => onToggleItem(task.id)}
-                className={`text-left rounded-2xl p-3 border transition-all flex items-start gap-2.5 cursor-pointer ${
-                  done
-                    ? 'bg-emerald-50/90 border-emerald-400 text-emerald-950 shadow-xs'
-                    : 'bg-white/85 border-[#e6ccb3] text-[#4b2e1b] hover:bg-amber-50/70'
-                }`}
+                onClick={() => setShowAddForm(false)}
+                className="px-3 py-1.5 rounded-xl bg-white border border-[#e2c6ab] text-xs font-bold text-[#6e452b] cursor-pointer"
               >
-                {done ? (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                ) : (
-                  <Circle className="w-5 h-5 text-[#c7a889] shrink-0 mt-0.5" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold leading-tight">
-                      {isMl ? task.titleMl : task.titleEn}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
-                        done
-                          ? 'bg-emerald-200 text-emerald-900'
-                          : 'bg-amber-100 text-[#6e452b]'
-                      }`}
-                    >
-                      +{task.points}
-                    </span>
-                  </div>
-                  <p className="text-[11px] font-semibold text-[#7c553b] mt-0.5 leading-snug">
-                    {isMl ? task.descMl : task.descEn}
-                  </p>
-                </div>
+                {isMl ? 'റദ്ദാക്കുക' : 'Cancel'}
               </button>
-            );
-          })}
+              <button
+                type="submit"
+                disabled={busyId === '__add__' || (!titleEn.trim() && !titleMl.trim())}
+                className="px-4 py-1.5 rounded-xl bg-[#6e452b] hover:bg-[#57351f] text-white text-xs font-extrabold cursor-pointer disabled:opacity-45"
+              >
+                {busyId === '__add__'
+                  ? isMl
+                    ? 'സേവ് ചെയ്യുന്നു...'
+                    : 'Saving...'
+                  : isMl
+                    ? 'Value Check-ൽ ചേർക്കൂ'
+                    : 'Save Task'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5 content-start">
+          {tasks.length === 0 ? (
+            <div className="col-span-full text-center py-8 text-xs font-bold text-[#7c553b]">
+              {isMl
+                ? 'ഇപ്പോൾ ടാസ്ക്കുകൾ ഒന്നുമില്ല. Admin-ന് പുതിയത് ചേർക്കാം.'
+                : 'No Value Check tasks yet. Admins can add new tasks above.'}
+            </div>
+          ) : (
+            tasks.map((task) => {
+              const done = checkedSet.has(task.id);
+              const isDeleting = busyId === task.id;
+              return (
+                <div
+                  key={task.id}
+                  onClick={() => onToggleItem(task.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onToggleItem(task.id);
+                    }
+                  }}
+                  className={`text-left rounded-2xl p-3 border transition-all flex items-start gap-2.5 cursor-pointer ${
+                    done
+                      ? 'bg-emerald-50/90 border-emerald-400 text-emerald-950 shadow-xs'
+                      : 'bg-white/85 border-[#e6ccb3] text-[#4b2e1b] hover:bg-amber-50/70'
+                  }`}
+                >
+                  {done ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <Circle className="w-5 h-5 text-[#c7a889] shrink-0 mt-0.5" />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold leading-tight">
+                        {isMl ? task.titleMl : task.titleEn}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            done
+                              ? 'bg-emerald-200 text-emerald-900'
+                              : 'bg-amber-100 text-[#6e452b]'
+                          }`}
+                        >
+                          +{task.points}
+                        </span>
+                        {isAdmin && onDeleteTask && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyId)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleRemoveTask(task.id);
+                            }}
+                            aria-label={`Delete ${task.titleEn}`}
+                            title={isMl ? 'നീക്കം ചെയ്യുക' : 'Delete task'}
+                            className="p-1 rounded-full text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer disabled:opacity-40"
+                          >
+                            <Trash2 className={`w-3.5 h-3.5 ${isDeleting ? 'animate-pulse' : ''}`} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#7c553b] mt-0.5 leading-snug">
+                      {isMl ? task.descMl : task.descEn}
+                    </p>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>

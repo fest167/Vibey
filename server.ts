@@ -130,7 +130,7 @@ const geminiFallbackClients = getGeminiKeys().map(
       apiKey,
       httpOptions: {
         headers: { 'User-Agent': 'aistudio-build' },
-        timeout: 20000,
+        timeout: 8500,
       },
     })
 );
@@ -142,7 +142,7 @@ const geminiAudioClients = getGeminiKeys().map(
       apiVersion: 'v1beta',
       httpOptions: {
         headers: { 'User-Agent': 'aistudio-build' },
-        timeout: 20000,
+        timeout: 12000,
       },
     })
 );
@@ -655,10 +655,11 @@ function buildHeartKnowledgePrompt(pdfs: HeartPdfDocument[], userQuery: string):
     )
     .join('\n');
 
-  let budget = 8500;
+  let budget = 3200;
   const selectedExcerpts: string[] = [];
   for (const chunk of chunks) {
     if (budget <= 0) break;
+    if (chunk.score <= 0 && selectedExcerpts.length >= 1) break;
     const snippet = chunk.text.slice(0, Math.min(chunk.text.length, budget));
     selectedExcerpts.push(`[Source: ${chunk.docTitle} (${chunk.docLang})]\n${snippet}`);
     budget -= snippet.length;
@@ -700,8 +701,8 @@ async function getEdgeTtsClient(voiceName: string): Promise<MsEdgeTTS> {
   }
   const initPromise = (async () => {
     const client = new MsEdgeTTS({
-      connectionTimeoutMs: 3000,
-      synthesisTimeoutMs: 6500,
+      connectionTimeoutMs: 2500,
+      synthesisTimeoutMs: 4500,
     });
     await client.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
     return client;
@@ -799,7 +800,7 @@ async function synthesizeWithEdgeTts(
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         audioStream.destroy(new Error('Edge TTS stream timeout'));
-      }, 8000);
+      }, 4500);
       audioStream.on('data', (chunk: Buffer | Uint8Array) => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
@@ -1003,7 +1004,7 @@ async function callOpenRouter(
   for (const candidate of candidates) {
     const { model, useJsonFormat } = candidate;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 9500);
+    const timeoutId = setTimeout(() => controller.abort(), 5500);
     try {
       const isGemma = model.includes('gemma');
       const formattedMessages = isGemma
@@ -1020,8 +1021,8 @@ async function callOpenRouter(
       const payload: Record<string, unknown> = {
         model,
         messages: formattedMessages,
-        temperature: 0.8,
-        max_tokens: 900,
+        temperature: 0.75,
+        max_tokens: 450,
       };
       if (useJsonFormat) {
         payload.response_format = { type: 'json_object' };
@@ -1947,7 +1948,7 @@ export async function runChatCompletion(params: {
     BASE_VIBEY_PROMPT,
     customNote ? `ADMIN CUSTOM GUIDANCE: ${customNote}` : '',
     heartKnowledgeContext,
-    buildDuaKnowledgePrompt(uiLanguage),
+    buildDuaKnowledgePrompt(uiLanguage, message),
     kidsMode
       ? 'KIDS MODE IS ACTIVE: Use extra simple, joyful, gentle words suitable for young children (ages 5-10), playful warmth, and short clear sentences.'
       : '',
@@ -2009,7 +2010,7 @@ export async function runChatCompletion(params: {
   const callOpenAiChat = async (): Promise<string> => {
     if (!openAiKey) throw new Error('OpenAI key not configured');
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const timeoutId = setTimeout(() => controller.abort(), 6500);
     try {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
@@ -2020,8 +2021,8 @@ export async function runChatCompletion(params: {
         body: JSON.stringify({
           model: 'gpt-4o-mini',
           messages: [{ role: 'system', content: systemInstruction }, ...orMessages],
-          temperature: 0.8,
-          max_tokens: 900,
+          temperature: 0.75,
+          max_tokens: 450,
           response_format: { type: 'json_object' },
         }),
         signal: controller.signal,
@@ -2192,6 +2193,111 @@ export function createApiApp(): express.Express {
       openai_tts_configured: Boolean(getOpenAiKey()),
       persistent_site_config: isPersistentConfigStoreAvailable(),
     });
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const rawId =
+      typeof req.body?.id === 'string'
+        ? req.body.id
+        : typeof req.body?.username === 'string'
+          ? req.body.username
+          : '';
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+    const password = rawPassword.trim();
+
+    if (verifyAdminCredentials(rawId, rawPassword)) {
+      res.json({
+        ok: true,
+        role: 'admin',
+        adminId: rawId.trim(),
+      });
+      return;
+    }
+
+    const expectedAdminId = (process.env.VIBEY_ADMIN_ID || '').trim() || 'admindeskvibey';
+    if (normalizeUsername(rawId) === normalizeUsername(expectedAdminId)) {
+      res.status(401).json({ ok: false, error: 'Invalid Admin ID or Password.' });
+      return;
+    }
+
+    const username = normalizeUsername(rawId);
+    if (!/^[a-z0-9._-]{3,24}$/.test(username)) {
+      res.status(400).json({
+        ok: false,
+        error: 'ID must be 3–24 characters using letters, numbers, dot, dash, or underscore.',
+      });
+      return;
+    }
+    if (password.length < 4 || password.length > 32) {
+      res.status(400).json({
+        ok: false,
+        error: 'Password must be 4–32 characters.',
+      });
+      return;
+    }
+
+    try {
+      const users = await loadUsersMap();
+      const existing = users[username];
+
+      if (!existing) {
+        const pinSalt = crypto.randomBytes(12).toString('hex');
+        const created: StoredUserRecord = {
+          username,
+          displayName: rawId.trim().slice(0, 24) || username,
+          pinSalt,
+          pinHash: hashUserPin(pinSalt, password),
+          messages: [],
+          valueChecks: {},
+          gameProgress: { date: getTodayDateString(), completedScenes: [], points: 0 },
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        users[username] = created;
+        await saveUsersMap(users);
+        res.json({
+          ok: true,
+          role: 'client',
+          isNew: true,
+          username: created.username,
+          displayName: created.displayName,
+          data: {
+            messages: created.messages,
+            valueChecks: created.valueChecks,
+            gameProgress: created.gameProgress,
+          },
+        });
+        return;
+      }
+
+      const providedHash = hashUserPin(existing.pinSalt, password);
+      if (!safeStringEqual(providedHash, existing.pinHash)) {
+        res.status(401).json({ ok: false, error: 'Incorrect password for this ID.' });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        role: 'client',
+        isNew: false,
+        username: existing.username,
+        displayName: existing.displayName,
+        data: {
+          messages: Array.isArray(existing.messages) ? existing.messages : [],
+          valueChecks: existing.valueChecks || {},
+          gameProgress: existing.gameProgress || {
+            date: getTodayDateString(),
+            completedScenes: [],
+            points: 0,
+          },
+        },
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to process login.',
+      });
+    }
   });
 
   app.post('/api/auth/user-join', async (req, res) => {

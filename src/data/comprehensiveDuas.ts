@@ -579,10 +579,39 @@ export const COMPREHENSIVE_DUAS: ComprehensiveDua[] = [
 /**
  * Compact prompt catalog summarizing all 39 learned Duas for Vibey's AI instructions.
  */
-export function buildDuaKnowledgePrompt(lang: Language): string {
-  const lines = COMPREHENSIVE_DUAS.map(
+export function buildDuaKnowledgePrompt(lang: Language, userQuery = ''): string {
+  const q = userQuery.toLowerCase().trim();
+  const wantsDua =
+    /(dua|prayer|zikr|dhikr|rabbi|rabbana|allahumma|supplication|ദുആ|പ്രാർത്ഥന|ദിക്ർ)/i.test(q);
+  const terms = q
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3)
+    .slice(0, 10);
+
+  const scored = COMPREHENSIVE_DUAS.map((d) => {
+    const hay = `${d.titleEn} ${d.titleMl} ${d.tags.join(' ')} ${d.meaningEn} ${d.meaningMl}`.toLowerCase();
+    let score = 0;
+    for (const t of terms) {
+      if (hay.includes(t)) score += 2;
+    }
+    return { dua: d, score };
+  }).filter((item) => item.score > 0);
+
+  scored.sort((a, b) => b.score - a.score);
+  const selected =
+    scored.length > 0
+      ? scored.slice(0, 4).map((s) => s.dua)
+      : wantsDua
+        ? COMPREHENSIVE_DUAS.slice(0, 4)
+        : [];
+
+  if (selected.length === 0) {
+    return 'DUA KNOWLEDGE: You know 39 authentic Quranic and Hadith Duas (available in Dew Library). Share authentic Arabic duas with meaning when relevant.';
+  }
+
+  const lines = selected.map(
     (d, i) =>
-      `${i + 1}. [${d.id}] ${d.source} (${d.titleEn}) [tags: ${d.tags.join(', ')}]\n   Arabic: ${d.arabic}\n   Meaning: ${lang === 'ml' ? d.meaningMl : d.meaningEn}`
+      `${i + 1}. ${d.source} (${d.titleEn})\n   Arabic: ${d.arabic}\n   Meaning: ${lang === 'ml' ? d.meaningMl : d.meaningEn}`
   );
-  return `VIBEY'S LEARNED COMPREHENSIVE DUA LIBRARY (39 Authentic Quran & Hadith Duas):\n${lines.join('\n')}`;
+  return `RELEVANT AUTHENTIC DUAS:\n${lines.join('\n')}`;
 }

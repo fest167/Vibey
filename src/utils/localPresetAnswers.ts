@@ -185,7 +185,38 @@ const DEVELOPER_QUESTION_REGEX =
 const IDENTITY_QUESTION_REGEX =
   /\b(who\s+are\s+you|what\s+are\s+you|tell\s+me\s+about\s+yourself|introduce\s+yourself|what\s+is\s+vibey(?:\s+ai)?)\b|നീ\s*ആരാണ്|നീ\s*ആരാ|ആരാണ്\s*നീ|വൈബി\s*എന്താണ്|നിന്നെ\s*ക്കുറിച്ച്\s*പറയൂ/i;
 
+const GREETING_ONLY_REGEX =
+  /^(?:hi+|hello+|hey+|assalamu\s*alaikum(?:\s*wa\s*rahmatullahi(?:\s*wa\s*barakatuh)?)?|salam|salaam|നമസ്കാരം|ഹായ്|ഹലോ|അസ്സലാമു\s*അലൈക്കും|സുഖമാണോ|സുഖമാണോ\s*വൈബി|എന്തൊക്കെയുണ്ട്)[!.,?\s]*$/i;
+
+const GREETING_POOL: Record<Language, PresetReply[]> = {
+  en: [
+    {
+      text: 'Wa alaikum assalam, friend! Alhamdulillah, I am super happy to chat with you. Ask me for a dua, a story, or anything about Islamic values!',
+      mood: 'happy',
+    },
+    {
+      text: 'Assalamu alaikum! Hehe, my antennae lit up when you said hi! What would you like to learn together today?',
+      mood: 'smile',
+    },
+  ],
+  ml: [
+    {
+      text: 'വഅലൈക്കുമുസ്സലാം കൂട്ടുകാരാ! അൽഹംദുലില്ലാഹ്, എനിക്ക് സുഖമാണ്! ദുആയോ കഥയോ നല്ല അറിവുകളോ എന്തും ചോദിക്കൂ!',
+      mood: 'happy',
+    },
+    {
+      text: 'അസ്സലാമു അലൈക്കും! ഹീഹീ, നിന്നെ കണ്ടതിൽ എനിക്ക് വലിയ സന്തോഷം! ഇന്ന് നമുക്ക് എന്താണ് പഠിക്കേണ്ടത്?',
+      mood: 'smile',
+    },
+  ],
+};
+
 export function getLocalPresetAnswer(text: string, language: Language): PresetReply | null {
+  const trimmed = text.trim();
+  if (GREETING_ONLY_REGEX.test(trimmed)) {
+    const pool = GREETING_POOL[language];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
   const normalized = normalize(text);
   if (DEVELOPER_QUESTION_REGEX.test(normalized)) {
     return language === 'ml'

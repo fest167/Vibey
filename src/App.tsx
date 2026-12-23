@@ -15,7 +15,9 @@ import type {
   AppPage,
   AuthUserSession,
   ChatMessage,
+  CustomDewItem,
   DailyReminder,
+  DailyValueTask,
   DewPdfItem,
   Language,
   SiteConfig,
@@ -668,7 +670,7 @@ export default function App() {
       setMood('standing');
 
       const chatController = new AbortController();
-      const chatTimeoutId = window.setTimeout(() => chatController.abort(), 22000);
+      const chatTimeoutId = window.setTimeout(() => chatController.abort(), 16000);
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',
@@ -1641,6 +1643,88 @@ export default function App() {
       ? { adminId: authSession.adminId, password: authSession.adminPassword }
       : null;
 
+  const handleAddValueTask = useCallback(
+    async (task: Omit<DailyValueTask, 'id'>) => {
+      if (!adminCredentials) throw new Error('Admin login required.');
+      const newTask: DailyValueTask = {
+        ...task,
+        id: `val_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      };
+      const nextConfig: SiteConfig = {
+        ...siteConfig,
+        valueTasks: [...siteConfig.valueTasks, newTask],
+      };
+      await handleSaveSiteConfig(nextConfig, adminCredentials);
+    },
+    [adminCredentials, handleSaveSiteConfig, siteConfig]
+  );
+
+  const handleDeleteValueTask = useCallback(
+    async (taskId: string) => {
+      if (!adminCredentials) throw new Error('Admin login required.');
+      const nextConfig: SiteConfig = {
+        ...siteConfig,
+        valueTasks: siteConfig.valueTasks.filter((t) => t.id !== taskId),
+      };
+      await handleSaveSiteConfig(nextConfig, adminCredentials);
+    },
+    [adminCredentials, handleSaveSiteConfig, siteConfig]
+  );
+
+  const handleAddDewItem = useCallback(
+    async (item: Omit<CustomDewItem, 'id' | 'createdAt'>) => {
+      if (!adminCredentials) throw new Error('Admin login required.');
+      const newItem: CustomDewItem = {
+        ...item,
+        id: `dew_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: Date.now(),
+      };
+      const nextConfig: SiteConfig = {
+        ...siteConfig,
+        customDewItems: [newItem, ...siteConfig.customDewItems],
+      };
+      await handleSaveSiteConfig(nextConfig, adminCredentials);
+    },
+    [adminCredentials, handleSaveSiteConfig, siteConfig]
+  );
+
+  const handleDeleteDewItem = useCallback(
+    async (cardId: string) => {
+      if (!adminCredentials) throw new Error('Admin login required.');
+      if (cardId.startsWith('heart_')) {
+        const pdfId = cardId.slice('heart_'.length);
+        const res = await fetch('/api/heart/pdfs/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            adminId: adminCredentials.adminId,
+            password: adminCredentials.password,
+            id: pdfId,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || 'Failed to delete Heart item.');
+        }
+        loadDewPdfLibrary();
+        return;
+      }
+
+      const isCustom = siteConfig.customDewItems.some((c) => c.id === cardId);
+      const nextConfig: SiteConfig = isCustom
+        ? {
+            ...siteConfig,
+            customDewItems: siteConfig.customDewItems.filter((c) => c.id !== cardId),
+          }
+        : {
+            ...siteConfig,
+            dewHiddenIds: Array.from(new Set([...siteConfig.dewHiddenIds, cardId])),
+          };
+      await handleSaveSiteConfig(nextConfig, adminCredentials);
+    },
+    [adminCredentials, handleSaveSiteConfig, loadDewPdfLibrary, siteConfig]
+  );
+
   const visibleMessages = useMemo(() => messages, [messages]);
 
   const visibleTreasuryCount = useMemo(
@@ -1651,8 +1735,8 @@ export default function App() {
   const todayValuePoints = useMemo(() => {
     const today = computeTodayKey();
     const activeIds = Array.isArray(valueChecks[today]) ? valueChecks[today] : [];
-    return computeValuePoints(activeIds);
-  }, [valueChecks]);
+    return computeValuePoints(activeIds, siteConfig.valueTasks);
+  }, [valueChecks, siteConfig.valueTasks]);
 
   if (!authSession) {
     return (
@@ -1898,6 +1982,11 @@ export default function App() {
               <DewLibraryPage
                 language={language}
                 pdfItems={dewPdfItems}
+                customItems={siteConfig.customDewItems}
+                hiddenIds={siteConfig.dewHiddenIds}
+                isAdmin={isAdmin}
+                onAddDewItem={handleAddDewItem}
+                onDeleteDewItem={handleDeleteDewItem}
                 onListen={(text, lang, m) => speakAndAnimate(text, lang, m || 'reading', false)}
                 onAskVibey={(prompt) => {
                   setActivePage('home');
@@ -1909,8 +1998,12 @@ export default function App() {
               <ValueCheckPage
                 language={language}
                 userName={authSession.username || authSession.name}
+                tasks={siteConfig.valueTasks}
                 valueChecks={valueChecks}
+                isAdmin={isAdmin}
                 onToggleItem={handleToggleValueTask}
+                onAddTask={handleAddValueTask}
+                onDeleteTask={handleDeleteValueTask}
                 onSpeakReview={(text, lang, targetMood = 'main', happy = false) =>
                   speakAndAnimate(text, lang, targetMood, happy)
                 }
