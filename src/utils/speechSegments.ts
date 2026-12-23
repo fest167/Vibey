@@ -164,7 +164,7 @@ export function splitSpeechSegments(rawText: string, baseLang: Language): Speech
         : baseLang;
 
     const prepared = normalizeMalayalamForTts(cleanedNonAr);
-    const pieces = splitLongText(prepared, 210, 260, segments.length === 0);
+    const pieces = splitLongText(prepared, 78, 175, segments.length === 0);
     for (const piece of pieces) {
       segments.push({ text: piece, lang: partLang });
     }

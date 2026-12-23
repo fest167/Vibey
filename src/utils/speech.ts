@@ -421,34 +421,75 @@ export function speakVibeyText({
     cutePitchRate?: number;
   };
 
+  const clientAudioCache =
+    (window as unknown as { __vibeyTtsCache?: Map<string, ChunkAudioData> }).__vibeyTtsCache ||
+    (() => {
+      const m = new Map<string, ChunkAudioData>();
+      (window as unknown as { __vibeyTtsCache?: Map<string, ChunkAudioData> }).__vibeyTtsCache = m;
+      return m;
+    })();
+
   const fetchChunkAudioOnce = async (segment: SpeechSegment): Promise<ChunkAudioData> => {
+    const cacheKey = `${segment.lang}|${segment.text}`;
+    const cachedHit = clientAudioCache.get(cacheKey);
+    if (cachedHit) {
+      return {
+        bytes: cachedHit.bytes.slice(),
+        mimeType: cachedHit.mimeType,
+        cutePitchRate: cachedHit.cutePitchRate,
+      };
+    }
+
     const controller = new AbortController();
     activeAborts.add(controller);
-    const timeoutId = window.setTimeout(() => controller.abort(), 16000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
     try {
-      const res = await fetch('/api/tts', {
+      const res = await fetch('/api/tts?format=raw', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: segment.text, language: segment.lang }),
+        body: JSON.stringify({ text: segment.text, language: segment.lang, format: 'raw' }),
         signal: controller.signal,
       });
       if (!res.ok) throw new Error('TTS unavailable');
-      const data = (await res.json()) as {
-        audioBase64?: string;
-        mimeType?: string;
-        cutePitchRate?: number;
-      };
-      if (!data.audioBase64 || cancelled) throw new Error('Empty audio');
+      if (cancelled) throw new Error('Cancelled');
 
-      const binary = atob(data.audioBase64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
+      const contentType = res.headers.get('Content-Type') || 'audio/mpeg';
+      const headerRate = Number(res.headers.get('X-Cute-Pitch-Rate'));
+      const cutePitchRate =
+        Number.isFinite(headerRate) && headerRate > 0 ? headerRate : 1.13;
+
+      let bytes: Uint8Array;
+      let mimeType = contentType;
+      if (contentType.includes('application/json')) {
+        const data = (await res.json()) as {
+          audioBase64?: string;
+          mimeType?: string;
+          cutePitchRate?: number;
+        };
+        if (!data.audioBase64) throw new Error('Empty audio');
+        const binary = atob(data.audioBase64);
+        bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        mimeType = data.mimeType || 'audio/mpeg';
+      } else {
+        const buf = await res.arrayBuffer();
+        bytes = new Uint8Array(buf);
       }
+
+      if (bytes.length === 0 || cancelled) throw new Error('Empty audio');
+
+      if (clientAudioCache.size >= 40) {
+        const oldest = clientAudioCache.keys().next().value;
+        if (oldest !== undefined) clientAudioCache.delete(oldest);
+      }
+      clientAudioCache.set(cacheKey, { bytes: bytes.slice(), mimeType, cutePitchRate });
+
       return {
         bytes,
-        mimeType: data.mimeType || 'audio/mpeg',
-        cutePitchRate: data.cutePitchRate,
+        mimeType,
+        cutePitchRate,
       };
     } finally {
       window.clearTimeout(timeoutId);
@@ -583,7 +624,7 @@ export function speakVibeyText({
             if (ctx.state === 'suspended') {
               await Promise.race([
                 ctx.resume().catch(() => {}),
-                new Promise<void>((r) => window.setTimeout(r, 600)),
+                new Promise<void>((r) => window.setTimeout(r, 120)),
               ]);
             }
             if (ctx.state === 'running') {
@@ -690,8 +731,8 @@ export function speakVibeyText({
       }
     };
 
-    if (segments.length > 1) {
-      void ensureChunk(1);
+    for (let i = 0; i < Math.min(3, segments.length); i++) {
+      void ensureChunk(i);
     }
     void playChunkAt(0);
   };

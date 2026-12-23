@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
 import type { WorldId } from '../types';
 import { VibeyMaster3D } from './VibeyMaster3D';
@@ -397,6 +398,11 @@ export function UniverseWorldScene({
     <Canvas
       shadows={quality !== 'low'}
       dpr={dpr}
+      gl={{
+        antialias: quality !== 'low',
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1.08,
+      }}
       camera={{ position: [0, 5, 22], fov: 54, near: 0.2, far: 200 }}
       className="w-full h-full touch-none select-none"
     >
@@ -405,18 +411,40 @@ export function UniverseWorldScene({
         args={[world.atmosphere.fogColor, world.atmosphere.fogNear, world.atmosphere.fogFar]}
       />
 
+      {/* Procedural Zero-Network IBL Environment Reflections for PBR Realism */}
+      <Environment resolution={128} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={world.atmosphere.isNight ? 1.4 : 2.2}
+          color={world.atmosphere.sunColor}
+          position={[12, 16, 12]}
+          scale={[16, 8, 1]}
+          target={[0, 0, 0]}
+        />
+        <Lightformer
+          form="ring"
+          intensity={1.1}
+          color={world.atmosphere.accentColor}
+          position={[-10, 10, -10]}
+          scale={[10, 10, 1]}
+          target={[0, 0, 0]}
+        />
+      </Environment>
+
       <ambientLight
         color={world.atmosphere.ambientColor}
         intensity={world.atmosphere.ambientIntensity}
       />
       <hemisphereLight
-        args={[world.atmosphere.skyTop, world.atmosphere.groundColor, 0.55]}
+        args={[world.atmosphere.skyTop, world.atmosphere.groundColor, 0.65]}
       />
       <directionalLight
         position={[18, 28, 16]}
         color={world.atmosphere.sunColor}
         intensity={world.atmosphere.sunIntensity}
         castShadow={quality !== 'low'}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.025}
         shadow-mapSize-width={quality === 'high' ? 2048 : 1024}
         shadow-mapSize-height={quality === 'high' ? 2048 : 1024}
         shadow-camera-near={2}

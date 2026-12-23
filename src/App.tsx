@@ -392,8 +392,9 @@ export default function App() {
     }
   }, [treasuryItems]);
 
-  // Preload browser speech voices and unlock Web Audio on first user gesture
+  // Preload browser speech voices, unlock Web Audio, and warm TTS socket on mount
   useEffect(() => {
+    fetch('/api/health').catch(() => {});
     const onFirstGesture = () => {
       unlockAudioPlayback();
     };

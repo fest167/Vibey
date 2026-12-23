@@ -701,8 +701,8 @@ async function getEdgeTtsClient(voiceName: string): Promise<MsEdgeTTS> {
   }
   const initPromise = (async () => {
     const client = new MsEdgeTTS({
-      connectionTimeoutMs: 2500,
-      synthesisTimeoutMs: 4500,
+      connectionTimeoutMs: 2200,
+      synthesisTimeoutMs: 3600,
     });
     await client.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
     return client;
@@ -800,7 +800,7 @@ async function synthesizeWithEdgeTts(
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         audioStream.destroy(new Error('Edge TTS stream timeout'));
-      }, 4500);
+      }, 3600);
       audioStream.on('data', (chunk: Buffer | Uint8Array) => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
@@ -2182,6 +2182,7 @@ export function createApiApp(): express.Express {
   app.use(express.json({ limit: '12mb' }));
 
   app.get('/api/health', (_req, res) => {
+    void getEdgeTtsClient('en-US-AvaMultilingualNeural').catch(() => {});
     res.json({
       ok: true,
       service: 'vibey-islamic-ai',
@@ -2783,6 +2784,9 @@ export function createApiApp(): express.Express {
         const buf = Buffer.from(audio.audioBase64, 'base64');
         res.setHeader('Content-Type', audio.mimeType);
         res.setHeader('Content-Length', String(buf.length));
+        if (audio.cutePitchRate) {
+          res.setHeader('X-Cute-Pitch-Rate', String(audio.cutePitchRate));
+        }
         res.send(buf);
         return;
       }
