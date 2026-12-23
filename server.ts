@@ -21,6 +21,7 @@ import {
 import { buildDuaKnowledgePrompt, COMPREHENSIVE_DUAS } from './src/data/comprehensiveDuas.ts';
 import {
   normalizeMalayalamForTts,
+  splitScriptRunsForFallback,
   splitSpeechSegments,
   type SpeechLanguage,
 } from './src/utils/speechSegments.ts';
@@ -780,21 +781,15 @@ async function synthesizeWithEdgeTts(
   text: string,
   lang: SpeechLanguage
 ): Promise<TtsAudioResult> {
-  // Original cute mascot voices tuned for extra-high bubbly cartoon pitch + fast response
+  // Unified cute mascot voice for BOTH English and Malayalam so modulation is 100% identical,
+  // with authentic Arabic voice for Quranic/Hadith dua recitation tuned to the same bright cute register.
   const voiceName =
-    lang === 'ar'
-      ? 'ar-SA-ZariyahNeural'
-      : lang === 'ml'
-        ? 'ml-IN-SobhanaNeural'
-        : 'en-US-AnaNeural';
+    lang === 'ar' ? 'ar-SA-ZariyahNeural' : 'en-US-AvaMultilingualNeural';
   const prosody =
     lang === 'ar'
-      ? { pitch: '+22%', rate: '-4%' }
-      : lang === 'ml'
-        ? { pitch: '+32%', rate: '+6%' }
-        : { pitch: '+30%', rate: '+5%' };
-  const cutePitchRate =
-    lang === 'ar' ? 1.07 : lang === 'ml' ? 1.12 : 1.09;
+      ? { pitch: '+34%', rate: '-4%' }
+      : { pitch: '+44%', rate: '+5%' };
+  const cutePitchRate = lang === 'ar' ? 1.10 : 1.13;
   const safeText = escapeXmlForSsml(text);
 
   const runOnce = async () => {
@@ -849,14 +844,20 @@ async function synthesizeWithGoogleTranslateTts(
   text: string,
   lang: SpeechLanguage
 ): Promise<TtsAudioResult> {
-  const chunks = splitTextForShortTts(text, 175);
-  if (chunks.length === 0) {
+  const scriptRuns = splitScriptRunsForFallback(text, lang === 'ar' ? 'en' : lang);
+  const requests: Array<{ chunk: string; tl: 'ar' | 'ml' | 'en' }> = [];
+  for (const run of scriptRuns) {
+    const tl = run.lang === 'ar' ? 'ar' : run.lang === 'ml' ? 'ml' : 'en';
+    for (const chunk of splitTextForShortTts(run.text, 175)) {
+      requests.push({ chunk, tl });
+    }
+  }
+  if (requests.length === 0) {
     throw new Error('No text to synthesize');
   }
-  const tl = lang === 'ar' ? 'ar' : lang === 'ml' ? 'ml' : 'en';
 
   const buffers = await Promise.all(
-    chunks.map(async (chunk) => {
+    requests.map(async ({ chunk, tl }) => {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4500);
       try {
@@ -2954,10 +2955,10 @@ async function startServer() {
     `Vibey server (${isProduction ? 'production' : 'development'}) listening on http://localhost:${activePort}`
   );
 
-  // Best-effort pre-warm of cute neural TTS sockets + cute phrases so first utterance is instant
+  // Best-effort pre-warm of unified cute neural TTS socket + cute phrases so first utterance is instant
   void (async () => {
-    await getEdgeTtsClient('ml-IN-SobhanaNeural').catch(() => { });
-    await getEdgeTtsClient('en-US-AnaNeural').catch(() => { });
+    await getEdgeTtsClient('en-US-AvaMultilingualNeural').catch(() => { });
+    await getEdgeTtsClient('ar-SA-ZariyahNeural').catch(() => { });
     const warmSamples: Array<[Language, string]> = [
       ['ml', 'ഹീഹീ! അസ്സലാമു അലൈക്കും കൂട്ടുകാരാ! അൽഹംദുലില്ലാഹ്, നിന്നെ കാണുമ്പോൾ എന്റെ ആന്റിനകൾ തിളങ്ങുന്നു!'],
       ['en', 'Hehe! Assalamu alaikum, friend! Alhamdulillah, you make my antennae glow so bright!'],

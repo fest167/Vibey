@@ -1,6 +1,7 @@
 import type { Language } from '../types';
 import {
   cleanTextForSpeech,
+  splitScriptRunsForFallback,
   splitSpeechSegments,
   type SpeechLanguage,
   type SpeechSegment,
@@ -338,7 +339,9 @@ export function speakVibeyText({
       return;
     }
 
-    const fallbackSegments: SpeechSegment[] = segments.slice(startIdx);
+    const fallbackSegments: SpeechSegment[] = segments
+      .slice(startIdx)
+      .flatMap((seg) => splitScriptRunsForFallback(seg.text, seg.lang === 'ar' ? lang : seg.lang));
     if (fallbackSegments.length === 0) {
       if (!cancelled) onEnd?.();
       return;
